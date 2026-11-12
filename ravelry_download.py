@@ -104,18 +104,29 @@ def _norm(s):
     return (s or "").lower().replace(" ", "")
 
 
-def search_designer_patterns(api, designer):
-    """All knitting patterns whose designer name matches `designer`."""
-    found, page = {}, 1
-    while True:
+def search_designer_patterns(api, designer, max_pages=10):
+    """Knitting patterns whose designer name matches `designer`.
+
+    A text search for the designer name also matches many patterns by other
+    designers, so we only look at the first `max_pages` pages (best matches
+    first) and stop early once whole pages contain none of the designer's
+    patterns.
+    """
+    found, page, empty_pages = {}, 1, 0
+    while page <= max_pages:
         d = api.get("/patterns/search.json", query=designer, craft="knitting",
                     page=page, page_size=100)
+        n_before = len(found)
         for p in d.get("patterns", []):
             des = (p.get("designer") or {}).get("name", "")
             if _norm(designer) in _norm(des):
                 found[p["id"]] = {"id": p["id"], "name": p.get("name"),
                                   "permalink": p.get("permalink"), "designer": des}
-        if page >= page_count(d):
+        new = len(found) - n_before
+        print(f"  page {page}/{page_count(d)}: {new} new {designer} patterns "
+              f"({len(found)} total)")
+        empty_pages = empty_pages + 1 if new == 0 else 0
+        if page >= page_count(d) or empty_pages >= 2:
             break
         page += 1
     return list(found.values())
@@ -167,7 +178,7 @@ def best_photo_url(photo):
     return None
 
 
-def collect_projects(api, pattern, max_projects, extra_params):
+def collect_projects(api, pattern, max_projects, extra_params, finished_only=True):
     """Projects made from `pattern` that have at least one photo.
 
     Searches projects by the pattern name and keeps only results whose
@@ -182,6 +193,8 @@ def collect_projects(api, pattern, max_projects, extra_params):
             break
         for pr in projects:
             if pr.get("pattern_id") != pattern["id"] or not pr.get("first_photo"):
+                continue
+            if finished_only and pr.get("status_name") != "Finished":
                 continue
             out.append(pr)
             if len(out) >= max_projects:
@@ -233,7 +246,8 @@ def cmd_download(args):
     for pid in args.pattern_ids:
         pat = details[pid]
         print(f"\n== {pat['name']} (id {pid}) ==")
-        projects = collect_projects(api, pat, args.max_projects, extra)
+        projects = collect_projects(api, pat, args.max_projects, extra,
+                                    finished_only=not args.include_unfinished)
         print(f"  {len(projects)} projects with photos")
         for i, pr in enumerate(projects, 1):
             username = (pr.get("user") or {}).get("username", "")
@@ -279,6 +293,8 @@ def main():
     p.add_argument("--pattern-ids", type=int, nargs="+", required=True)
     p.add_argument("--max-projects", type=int, default=400)
     p.add_argument("--all-photos", action="store_true")
+    p.add_argument("--include-unfinished", action="store_true",
+                   help="also keep projects not marked Finished (default: skip them)")
     p.add_argument("--param", action="append", default=[],
                    help="extra search filter KEY=VALUE copied from the "
                         "ravelry.com project-search URL; can repeat")
