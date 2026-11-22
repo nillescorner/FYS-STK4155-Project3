@@ -1,0 +1,8 @@
+#Data folder
+data/
+
+#Virtual enviromnet 
+.venv/
+
+#Python
+__pycache__/
