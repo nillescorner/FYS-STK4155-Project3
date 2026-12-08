@@ -35,7 +35,8 @@ def main():
     n0 = df.groupby("pattern").size()
 
     # Rebuild every path as data/raw/<pattern>/<file name> relative to the root.
-    df["file"] = [f"data/raw/{p}/{Path(str(f)).name}"
+    # Paths written on Windows use backslashes, so split on both / and \.
+    df["file"] = [f"data/raw/{p}/{str(f).replace(chr(92), '/').split('/')[-1]}"
                   for p, f in zip(df["pattern"], df["file"])]
     exists = df["file"].map(lambda f: (ROOT / f).exists())
 
