@@ -30,6 +30,13 @@ Usage
   first one (costs one extra API call per project, and gives several photos
   per project -> you MUST then split by project/user, see make_split.py).
 
+  Re-running is safe: images already in data/raw/ are not downloaded again,
+  and images you moved to data/rejected/ (e.g. by filter_faces.py) are skipped
+  for good. To get MORE images, raise --max-projects (e.g. 400 -> 800): the
+  first 400 projects are skipped and only the next 400 are downloaded.
+  Always pass all pattern ids in one command, since data/metadata.csv is
+  rewritten on every run.
+
 Output
 ------
   data/raw/<pattern-permalink>/<project_id>_<photo_id>.jpg
@@ -49,6 +56,7 @@ import requests
 BASE_URL = "https://api.ravelry.com"
 DATA_DIR = Path("data")
 RAW_DIR = DATA_DIR / "raw"
+REJECT_DIR = DATA_DIR / "rejected"
 META_FILE = DATA_DIR / "metadata.csv"
 
 # Preferred photo sizes, largest first. Check these against `probe` output.
@@ -242,6 +250,12 @@ def cmd_download(args):
     extra = dict(kv.split("=", 1) for kv in args.param)  # e.g. photo=yes
     details = get_pattern_details(api, args.pattern_ids)
 
+    # Images you moved to data/rejected/ (any subfolder) are never fetched again.
+    rejected = ({p.name for p in REJECT_DIR.rglob("*") if p.is_file()}
+                if REJECT_DIR.exists() else set())
+    if rejected:
+        print(f"Skipping {len(rejected)} previously rejected images in {REJECT_DIR}/")
+
     rows = []
     for pid in args.pattern_ids:
         pat = details[pid]
@@ -249,6 +263,7 @@ def cmd_download(args):
         projects = collect_projects(api, pat, args.max_projects, extra,
                                     finished_only=not args.include_unfinished)
         print(f"  {len(projects)} projects with photos")
+        n_new = n_have = n_rej = 0
         for i, pr in enumerate(projects, 1):
             username = (pr.get("user") or {}).get("username", "")
             for ph in project_photos(api, pr, args.all_photos):
@@ -256,20 +271,29 @@ def cmd_download(args):
                 if not url:
                     continue
                 path = RAW_DIR / pat["permalink"] / f"{pr['id']}_{ph.get('id')}.jpg"
+                if path.name in rejected:
+                    n_rej += 1
+                    continue
+                existed = path.exists()
                 if download(url, path):
+                    if existed:
+                        n_have += 1
+                    else:
+                        n_new += 1
                     rows.append({"pattern_id": pid, "pattern": pat["permalink"],
                                  "project_id": pr["id"], "username": username,
                                  "photo_id": ph.get("id"), "url": url,
                                  "file": str(path)})
             if i % 50 == 0:
                 print(f"  {i}/{len(projects)} projects done")
+        print(f"  {n_new} new, {n_have} already downloaded, {n_rej} skipped (rejected)")
 
     DATA_DIR.mkdir(exist_ok=True)
     with open(META_FILE, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["file"])
         w.writeheader()
         w.writerows(rows)
-    print(f"\nDownloaded {len(rows)} images; metadata in {META_FILE}")
+    print(f"\n{len(rows)} images listed in {META_FILE}")
 
 
 # --------------------------------------------------------------------------
