@@ -1,20 +1,6 @@
 """
 Make a reproducible train/validation/test split, grouped by Ravelry user.
 
-LLM-assisted (Claude): adapt this tag to the format required by the course's
-LLM usage guidelines.
-
-Grouping by user means that all photos of one project (and all projects by
-the same knitter, who tends to photograph in the same room/light/mirror)
-end up in the same split, so the test accuracy is not inflated by near-
-duplicate photos. The split is also stratified so each class keeps roughly
-the same proportion in all three parts.
-
-Cleaning workflow: look through data/raw/<pattern>/ and MOVE bad images
-(yarn close-ups, unfinished work, wrong garment, ...) into data/rejected/.
-Rows whose file no longer exists are dropped here, and the number dropped
-per class is printed so you can report it.
-
 Usage:  python make_split.py            -> data/split.csv
 """
 
@@ -24,8 +10,11 @@ import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
 SEED = 2026
-META = Path("data/metadata.csv")
-OUT = Path("data/split.csv")
+ROOT = Path(__file__).resolve().parents[1]       #folder containing Code/ and data/
+DATA_DIR = ROOT / "data"
+RAW_DIR = DATA_DIR / "raw"
+META = DATA_DIR / "metadata.csv"
+OUT = DATA_DIR / "split.csv"
 
 
 def grouped_holdout(df, n_splits, seed):
@@ -36,9 +25,33 @@ def grouped_holdout(df, n_splits, seed):
 
 
 def main():
+    if not META.exists():
+        raise SystemExit(f"Cannot find {META}. It should be directly in the data folder.")
+    if not RAW_DIR.exists():
+        raise SystemExit(f"Cannot find {RAW_DIR}. The photos should be in "
+                         "data/raw/<pattern name>/.")
+
     df = pd.read_csv(META)
     n0 = df.groupby("pattern").size()
-    df = df[df["file"].map(lambda f: Path(f).exists())].reset_index(drop=True)
+
+    # Rebuild every path as data/raw/<pattern>/<file name> relative to the root.
+    df["file"] = [f"data/raw/{p}/{Path(str(f)).name}"
+                  for p, f in zip(df["pattern"], df["file"])]
+    exists = df["file"].map(lambda f: (ROOT / f).exists())
+
+    if not exists.any():
+        example = ROOT / df["file"].iloc[0]
+        folders = sorted(p.name for p in RAW_DIR.iterdir() if p.is_dir())
+        some = sorted(p.name for p in RAW_DIR.rglob("*.jp*g"))[:3]
+        raise SystemExit(
+            "None of the images in metadata.csv were found.\n"
+            f"  Looked for e.g.: {example}\n"
+            f"  Folders in data/raw: {folders}\n"
+            f"  Example image files found: {some}\n"
+            "Check that the folder names match the 'pattern' column in "
+            "metadata.csv and that the photos are inside them.")
+
+    df = df[exists].reset_index(drop=True)
     # Missing usernames would otherwise all form one huge group.
     df["username"] = df["username"].fillna("").astype(str)
     blank = df["username"] == ""
