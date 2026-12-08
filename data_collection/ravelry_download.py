@@ -34,8 +34,14 @@ Usage
   and images you moved to data/rejected/ (e.g. by filter_faces.py) are skipped
   for good. To get MORE images, raise --max-projects (e.g. 400 -> 800): the
   first 400 projects are skipped and only the next 400 are downloaded.
-  Always pass all pattern ids in one command, since data/metadata.csv is
-  rewritten on every run.
+  --max-projects counts rejected projects too, so to top up a pattern after
+  rejecting N of its images, raise it by about N. Easier: use --add N to get
+  exactly N new projects per pattern, e.g.
+      python ravelry_download.py download --pattern-ids 1234567 --add 50
+  You can run patterns separately: data/metadata.csv keeps the rows of
+  patterns that are not in the current run. To DROP a pattern from the
+  dataset, delete its rows from metadata.csv (or delete the file and re-run
+  the download with only the patterns you want).
 
 Output
 ------
@@ -186,14 +192,24 @@ def best_photo_url(photo):
     return None
 
 
-def collect_projects(api, pattern, max_projects, extra_params, finished_only=True):
+def collect_projects(api, pattern, max_projects, extra_params, finished_only=True,
+                     add=None, known_ids=frozenset()):
     """Projects made from `pattern` that have at least one photo.
 
     Searches projects by the pattern name and keeps only results whose
     pattern_id matches exactly, so similarly named patterns are filtered out.
+
+    Normally stops after `max_projects` projects. With `add=N` it instead
+    stops once it has found N projects whose id is not in `known_ids`
+    (projects you already downloaded or rejected).
     """
-    out, page = [], 1
-    while len(out) < max_projects:
+    def done():
+        if add is not None:
+            return n_new >= add
+        return len(out) >= max_projects
+
+    out, page, n_new = [], 1, 0
+    while not done():
         d = api.get("/projects/search.json", query=pattern["name"],
                     page=page, page_size=100, **extra_params)
         projects = d.get("projects", [])
@@ -205,11 +221,15 @@ def collect_projects(api, pattern, max_projects, extra_params, finished_only=Tru
             if finished_only and pr.get("status_name") != "Finished":
                 continue
             out.append(pr)
-            if len(out) >= max_projects:
+            if str(pr["id"]) not in known_ids:
+                n_new += 1
+            if done():
                 break
         if page >= page_count(d):
             break
         page += 1
+    if add is not None and n_new < add:
+        print(f"  Only {n_new} new projects available (asked for {add})")
     return out
 
 
@@ -255,13 +275,19 @@ def cmd_download(args):
                 if REJECT_DIR.exists() else set())
     if rejected:
         print(f"Skipping {len(rejected)} previously rejected images in {REJECT_DIR}/")
+    rejected_projects = {name.split("_")[0] for name in rejected}
 
     rows = []
     for pid in args.pattern_ids:
         pat = details[pid]
         print(f"\n== {pat['name']} (id {pid}) ==")
+        pat_dir = RAW_DIR / pat["permalink"]
+        have_projects = ({p.name.split("_")[0] for p in pat_dir.glob("*.jpg")}
+                         if pat_dir.exists() else set())
         projects = collect_projects(api, pat, args.max_projects, extra,
-                                    finished_only=not args.include_unfinished)
+                                    finished_only=not args.include_unfinished,
+                                    add=args.add,
+                                    known_ids=have_projects | rejected_projects)
         print(f"  {len(projects)} projects with photos")
         n_new = n_have = n_rej = 0
         for i, pr in enumerate(projects, 1):
@@ -288,12 +314,31 @@ def cmd_download(args):
                 print(f"  {i}/{len(projects)} projects done")
         print(f"  {n_new} new, {n_have} already downloaded, {n_rej} skipped (rejected)")
 
+    # Merge with the existing metadata.csv instead of overwriting it:
+    # - rows of patterns NOT in this run are kept as they are, so you can top
+    #   up some patterns without losing the others;
+    # - rows of patterns in this run are kept if their image is still in
+    #   data/raw/ and this run didn't list it again (e.g. older downloads).
+    kept = []
+    if META_FILE.exists():
+        this_run = {str(pid) for pid in args.pattern_ids}
+        new_files = {r["file"] for r in rows}
+        with open(META_FILE, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                if not r.get("pattern_id") or r.get("file") in new_files:
+                    continue
+                if r["pattern_id"] not in this_run or Path(r["file"]).exists():
+                    kept.append(r)
+    all_rows = kept + rows
+
     DATA_DIR.mkdir(exist_ok=True)
+    fields = ["pattern_id", "pattern", "project_id", "username", "photo_id", "url", "file"]
     with open(META_FILE, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["file"])
+        w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
-        w.writerows(rows)
-    print(f"\n{len(rows)} images listed in {META_FILE}")
+        w.writerows(all_rows)
+    print(f"\n{len(rows)} images from this run + {len(kept)} kept from before "
+          f"= {len(all_rows)} listed in {META_FILE}")
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +361,10 @@ def main():
     p = sub.add_parser("download", help="download photos for chosen patterns")
     p.add_argument("--pattern-ids", type=int, nargs="+", required=True)
     p.add_argument("--max-projects", type=int, default=400)
+    p.add_argument("--add", type=int, default=None, metavar="N",
+                   help="download N NEW projects per pattern (not counting ones "
+                        "already in data/raw/ or data/rejected/); overrides "
+                        "--max-projects")
     p.add_argument("--all-photos", action="store_true")
     p.add_argument("--include-unfinished", action="store_true",
                    help="also keep projects not marked Finished (default: skip them)")
