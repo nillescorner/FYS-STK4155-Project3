@@ -11,6 +11,8 @@ SEED = 2026
 ROOT = Path(__file__).resolve().parents[1]       #folder containing Code/ and data/
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
+REJ_DIR = DATA_DIR / "rejected"
+IMAGE_EXT = {".jpg", ".jpeg", ".png"}
 META = DATA_DIR / "metadata.csv"
 OUT = DATA_DIR / "split.csv"
 
@@ -29,37 +31,60 @@ def main():
         raise SystemExit(f"Cannot find {RAW_DIR}. The photos should be in "
                          "data/raw/<pattern name>/.")
 
-    df = pd.read_csv(META)
-    n0 = df.groupby("pattern").size()
+    # 1) The data set is exactly the images in data/raw/<pattern>/.
+    #    The folder an image is in decides its class.
+    rows = []
+    for folder in sorted(p for p in RAW_DIR.iterdir() if p.is_dir()):
+        for img in sorted(folder.iterdir()):
+            if img.name.startswith(".") or img.suffix.lower() not in IMAGE_EXT:
+                continue
+            rows.append({"pattern": folder.name, "name": img.name,
+                         "file": f"data/raw/{folder.name}/{img.name}"})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        raise SystemExit(f"No images found in {RAW_DIR}/<pattern>/")
 
-    # Rebuild every path as data/raw/<pattern>/<file name> relative to the root.
-    # Paths written on Windows use backslashes, so split on both / and \.
-    df["file"] = [f"data/raw/{p}/{str(f).replace(chr(92), '/').split('/')[-1]}"
-                  for p, f in zip(df["pattern"], df["file"])]
-    exists = df["file"].map(lambda f: (ROOT / f).exists())
+    # 2) metadata.csv is only used to look up the knitter (username) of each
+    #    photo, matched on the file name. Paths written on Windows use
+    #    backslashes, so split on both / and \.
+    meta = pd.read_csv(META)
+    meta["name"] = [str(f).replace(chr(92), "/").split("/")[-1] for f in meta["file"]]
+    # Match on (pattern, file name) first; fall back to the file name alone
+    # for photos that were moved to another pattern folder.
+    by_both = meta.drop_duplicates(["pattern", "name"]).set_index(["pattern", "name"])
+    by_name = meta.drop_duplicates("name").set_index("name")
+    keys = pd.MultiIndex.from_frame(df[["pattern", "name"]])
+    exact = keys.isin(by_both.index)
+    df["username"] = df["name"].map(by_name["username"])
+    df["metadata_pattern"] = df["name"].map(by_name["pattern"])
+    df.loc[exact, "username"] = by_both.loc[keys[exact], "username"].to_numpy()
+    df.loc[exact, "metadata_pattern"] = df.loc[exact, "pattern"]
+    meta = by_name
+    # File names are <project_id>_<photo_id>.jpg
+    df["project_id"] = df["name"].str.split("_").str[0]
 
-    if not exists.any():
-        example = ROOT / df["file"].iloc[0]
-        folders = sorted(p.name for p in RAW_DIR.iterdir() if p.is_dir())
-        some = sorted(p.name for p in RAW_DIR.rglob("*.jp*g"))[:3]
-        raise SystemExit(
-            "None of the images in metadata.csv were found.\n"
-            f"  Looked for e.g.: {example}\n"
-            f"  Folders in data/raw: {folders}\n"
-            f"  Example image files found: {some}\n"
-            "Check that the folder names match the 'pattern' column in "
-            "metadata.csv and that the photos are inside them.")
+    # Photos without a username each form their own group, so they are
+    # still kept apart by project.
+    missing = df["username"].isna() | (df["username"].astype(str) == "")
+    df["username"] = df["username"].astype(object)
+    df.loc[missing, "username"] = "anon_" + df.loc[missing, "project_id"]
+    moved = df["metadata_pattern"].notna() & (df["metadata_pattern"] != df["pattern"])
 
-    df = df[exists].reset_index(drop=True)
-    # Missing usernames would otherwise all form one huge group.
-    df["username"] = df["username"].fillna("").astype(str)
-    blank = df["username"] == ""
-    df.loc[blank, "username"] = "anon_" + df.loc[blank, "project_id"].astype(str)
+    n_rejected = {}
+    if REJ_DIR.exists():
+        rej = {p.name for p in REJ_DIR.rglob("*") if p.suffix.lower() in IMAGE_EXT}
+        rej_meta = meta[meta.index.isin(rej)]
+        n_rejected = rej_meta.groupby("pattern").size().to_dict()
 
-    print("Images per class (downloaded -> kept after cleaning):")
-    kept = df.groupby("pattern").size()
-    for c in n0.index:
-        print(f"  {c:<30} {n0[c]:>5} -> {kept.get(c, 0):>5}")
+    print("Images per class in data/raw (used as the data set):")
+    print(f"  {'pattern':<28}{'images':>7}{'rejected':>10}{'no username':>13}"
+          f"{'moved here':>12}")
+    for c, g in df.groupby("pattern"):
+        print(f"  {c:<28}{len(g):>7}{n_rejected.get(c, 0):>10}"
+              f"{int(missing[g.index].sum()):>13}{int(moved[g.index].sum()):>12}")
+    print("  ('no username': not found in metadata.csv, grouped by project instead;"
+          "\n   'moved here': metadata.csv lists the photo under another pattern)")
+    df = df.drop(columns=["name", "metadata_pattern"])
 
     trainval, test = grouped_holdout(df, n_splits=7, seed=SEED)        # ~14% test
     train, val = grouped_holdout(trainval, n_splits=6, seed=SEED + 1)  # ~14% val
