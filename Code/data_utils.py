@@ -9,10 +9,185 @@ from PIL import Image, ImageOps
 from sklearn.preprocessing import StandardScaler
 
 
-#load_split():
+#Paths and global setting
+ROOT = Path(__file__).resolve().parents[1]      #project root
+DATA_DIR = ROOT / "data"
+SPLIT_FILE = DATA_DIR / "split.csv"
+CACHE_DIR = DATA_DIR / "cache"
+RESULTS_DIR = Path(__file__).resolve().parent / "results"
+FIG_DIR = RESULTS_DIR / "figures"
+PRED_DIR = RESULTS_DIR / "predictions"
+TABLE_DIR = RESULTS_DIR / "tables"
 
-#load_images(split, size, cache = True):
+SEED = 2026
 
-#flatten_and_scale(X):
 
-#color_histograms(X, bins):
+def make_dirs():
+    """
+    Create the results folder if it doesnt exist
+    """
+    for d in (CACHE_DIR, FIG_DIR, PRED_DIR, TABLE_DIR):
+        d.mkdir(parents = True, exist_ok = True)
+
+
+def load_split(path = SPLIT_FILE):
+    """
+    Read split.csv naje by make_split.py
+    
+    Returns: 
+    df: DataFrame with one row per image and columns including "pattern:, "file", "split" and an integer "label" 
+    class_names: list of pattern names, sorted alphabetically, so that label k always means class_names[k] in every notebook
+    """
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found. Run make_split.py from the project root first "
+            "(python Code/make_split.py), so that it writes data/split.csv.")
+    df = pd.read_csv(path)
+    class_names = sorted(df["pattern"].unique())
+    df["label"] = df["pattern"].map({c: i for i, c in enumerate(class_names)})
+    return df, class_names
+
+
+def _resolve(file): 
+    """
+    Path in split.csv are relative to the project root
+    """
+    p = Path(file)
+    return p if p.is_absolute() else ROOT / p
+
+
+def load_image(path, size, grayscale = False, crop = "center"):
+    """
+    Open one photo and return it as a uint8 array of shape (size, size, C)
+    
+    crop = "center": cut the largest centered square, the resize. This keeps most of sweater in frame
+    crop = "pad": keep the whole photo annd pad it to a square with grey
+    """
+
+    img = Image.open(path)
+    img = ImageOps.exif_transpose(img)            #respect phone rotation
+    img = img.convert("L" if grayscale else "RGB")
+    if crop == "center":
+        img = ImageOps.fit(img, (size, size), method=Image.BILINEAR)
+    elif crop == "pad":
+        img = ImageOps.pad(img, (size, size), method=Image.BILINEAR,
+                           color=128 if grayscale else (128, 128, 128))
+    else:
+        raise ValueError("crop must be 'center' or 'pad'")
+    arr = np.asarray(img, dtype=np.uint8)
+    return arr[..., None] if grayscale else arr
+
+
+def load_images(split, size = 64, grayscale = False, crop = "center", cache = True, df = None):
+    """
+    All images of one split ('train', 'val' or 'test') as array
+    
+    Returns: 
+    X: uint8 arrat, shape (n, size, size, 3) or (n, size, size, 1)
+    y: int array, shape (n, ), labels 0 ... n_classes - 1
+
+    The first call reads the JPEGs and stores the result in data/cache, later calls with same setting load the cache in about a second
+    The cache is rebuilt automatically if split.csv is changed
+    """
+
+    if df is None:
+        df, _ = load_split()
+    rows = df[df["split"] == split]
+    if len(rows) == 0:
+        raise ValueError(f"No images with split == '{split}'")
+    files = np.array(rows["file"].astype(str).tolist(), dtype=str)
+
+    tag = f"{split}_{size}px_{'gray' if grayscale else 'rgb'}_{crop}"
+    cache_file = CACHE_DIR / f"{tag}.npz"
+    if cache and cache_file.exists():
+        c = np.load(cache_file, allow_pickle=False)
+        if np.array_equal(c["files"], files):
+            return c["X"], c["y"]
+        print(f"split.csv has changed since {cache_file.name} was made; rebuilding")
+
+    X = np.empty((len(files), size, size, 1 if grayscale else 3), dtype=np.uint8)
+    for i, f in enumerate(files):
+        X[i] = load_image(_resolve(f), size, grayscale=grayscale, crop=crop)
+        if (i + 1) % 500 == 0:
+            print(f"  {split}: {i + 1}/{len(files)} images loaded")
+    y = rows["label"].to_numpy().astype(np.int64)
+
+    if cache:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(cache_file, X=X, y=y, files=files)
+    return X, y
+
+
+def flatten_and_scale(X_train, *X_others):
+    """
+    Flatten images to vectors and standarside each pixel
+    
+    The scaler is fitted on the training data only and then applied to the other sets, so no information from test/val is leaked through
+    
+    Returns: (scaler, X_train_scaled, X_other1_scaled, ...)
+    """
+
+    def flat(X):
+        return X.reshape(len(X), -1).astype(np.float32) / 255.0
+
+    scaler = StandardScaler().fit(flat(X_train))
+    out = [scaler.transform(flat(X_train))]
+    out += [scaler.transform(flat(X)) for X in X_others]
+    return (scaler, *out)
+
+
+def color_histograms(X, bins):
+    """
+    Joint RGB colour histogram per image, normalised to one
+    
+    Gives bins**3 features (512 for bins = 8)
+    """
+
+    if X.shape[-1] != 3:
+        raise ValueError("color_histograms needs RGB images")
+    q = (X.astype(np.int32) * bins) // 256                 # 0 .. bins-1
+    idx = (q[..., 0] * bins + q[..., 1]) * bins + q[..., 2]
+    idx = idx.reshape(len(X), -1)
+    H = np.zeros((len(X), bins ** 3), dtype=np.float32)
+    for i in range(len(X)):
+        H[i] = np.bincount(idx[i], minlength=bins ** 3)
+    return H / H.sum(axis=1, keepdims=True)
+
+
+def hog_features(X, pixels_per_cell = 8, cells_per_block = 2, orientations = 9):
+    """
+    Histogram of orientation gradients (HOG): describes edges and texture, such as cables, ribbing and colourwork, independently of yarn color
+
+    Needs scikit-image
+    """
+
+    from skimage.feature import hog
+    gray = X.mean(axis=-1) if X.shape[-1] == 3 else X[..., 0]
+    return np.stack([
+        hog(img, orientations=orientations,
+            pixels_per_cell=(pixels_per_cell, pixels_per_cell),
+            cells_per_block=(cells_per_block, cells_per_block),
+            feature_vector=True)
+        for img in gray
+    ]).astype(np.float32)
+
+
+def split_files(split, df = None):
+    """
+    Image paths of one split, in the same order as load_images returns them
+    Pass to save_predictions(test_files = ...) to show misclassification
+    """
+
+    if df is None:
+        df, _ = load_split()
+    return df.loc[df["split"] == split, "file"].astype(str).tolist()
+
+
+def class_counts(df):
+    """
+    Returns number of images per class and split
+    """
+
+    return pd.crosstab(df["pattern"], df["split"], margins=True)
