@@ -1,4 +1,7 @@
-#Maria: metrics, used by all models
+"""
+Quality measures for all models (logistic regression, tree and the CNN), and a common format
+for saving test-set predictions
+"""
 
 import numpy as np
 import pandas as pd

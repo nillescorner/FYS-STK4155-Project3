@@ -1,4 +1,6 @@
-#Maria: logistic regression + trees + search
+"""
+Logistic regression and tree-based ensembles, plus a hyperparameter search on a validation set
+"""
 
 import itertools
 import time

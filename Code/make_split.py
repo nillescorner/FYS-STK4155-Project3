@@ -1,7 +1,5 @@
 """
-Make a reproducible train/validation/test split, grouped by Ravelry user.
-
-Usage:  python make_split.py            -> data/split.csv
+Make a reproducible train/validation/test split
 """
 
 from pathlib import Path

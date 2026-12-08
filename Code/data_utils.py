@@ -1,5 +1,6 @@
-#maria: loading and features
-
+"""
+Loading the sweater photos and turning them into arrays and features
+"""
 
 from pathlib import Path
 
