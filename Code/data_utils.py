@@ -139,7 +139,7 @@ def flatten_and_scale(X_train, *X_others):
     return (scaler, *out)
 
 
-def color_histograms(X, bins):
+def color_histograms(X, bins = 8):
     """
     Joint RGB colour histogram per image, normalised to one
     
@@ -192,3 +192,54 @@ def class_counts(df):
     """
 
     return pd.crosstab(df["pattern"], df["split"], margins=True)
+
+
+def image_sizes(df):
+    """
+    Original width and height of every photo (before cropping), read from the
+    file header without loading the pixels. Photos rotated by the phone
+    (EXIF orientation 5-8) get width and height swapped, as they are shown
+
+    Returns df with extra columns width, height and aspect (= height / width)
+    """
+
+    widths, heights = [], []
+    for f in df["file"]:
+        with Image.open(_resolve(f)) as img:
+            w, h = img.size
+            if img.getexif().get(274, 1) in (5, 6, 7, 8):
+                w, h = h, w
+        widths.append(w)
+        heights.append(h)
+    out = df.copy()
+    out["width"], out["height"] = widths, heights
+    out["aspect"] = out["height"] / out["width"]
+    return out
+
+
+def rejected_counts():
+    """
+    Number of photos per pattern that were moved to data/rejected/ during the
+    manual cleaning. The pattern of a rejected photo is looked up in
+    metadata.csv by its file name (or taken from its folder name if the
+    rejected photos are sorted into pattern folders)
+    """
+
+    rej_dir = DATA_DIR / "rejected"
+    files = [p for p in rej_dir.rglob("*")
+             if p.suffix.lower() in {".jpg", ".jpeg", ".png"}] if rej_dir.exists() else []
+    meta_file = DATA_DIR / "metadata.csv"
+    lookup = {}
+    if meta_file.exists():
+        meta = pd.read_csv(meta_file)
+        names = [str(f).replace(chr(92), "/").split("/")[-1] for f in meta["file"]]
+        lookup = dict(zip(names, meta["pattern"]))
+    patterns = []
+    for p in files:
+        if p.name in lookup:
+            patterns.append(lookup[p.name])
+        elif p.parent != rej_dir:
+            patterns.append(p.parent.name)
+        else:
+            patterns.append("unknown")
+    return pd.Series(patterns, dtype=object).value_counts().rename("rejected")
