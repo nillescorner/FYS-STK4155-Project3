@@ -234,12 +234,23 @@ def rejected_counts():
         meta = pd.read_csv(meta_file)
         names = [str(f).replace(chr(92), "/").split("/")[-1] for f in meta["file"]]
         lookup = dict(zip(names, meta["pattern"]))
+    # The classes are the folders in data/raw. A folder in data/rejected such
+    # as "marseille-rejected" belongs to the class whose name starts with
+    # "marseille".
+    classes = sorted(p.name for p in (DATA_DIR / "raw").iterdir() if p.is_dir())
+
+    def from_folder(folder):
+        base = folder.lower()
+        for suffix in ("-rejected", "_rejected", " rejected", "-rejects"):
+            if base.endswith(suffix):
+                base = base[: -len(suffix)]
+        matches = [c for c in classes if c.lower() == base or c.lower().startswith(base)]
+        return matches[0] if len(matches) == 1 else None
+
     patterns = []
     for p in files:
-        if p.name in lookup:
-            patterns.append(lookup[p.name])
-        elif p.parent != rej_dir:
-            patterns.append(p.parent.name)
-        else:
-            patterns.append("unknown")
+        pattern = lookup.get(p.name)
+        if pattern not in classes and p.parent != rej_dir:
+            pattern = from_folder(p.parent.name) or pattern
+        patterns.append(pattern if pattern is not None else "unknown")
     return pd.Series(patterns, dtype=object).value_counts().rename("rejected")
