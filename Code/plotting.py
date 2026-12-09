@@ -70,6 +70,9 @@ def save(fig, name):
     Save a figure as PDF (for the report) and PNG (for README/notebooks) in results/figures/
     """
 
+    if fig is None:                      #e.g. no misclassified images to show
+        print(f"Nothing to save for {name}")
+        return
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     for ext in ("pdf", "png"):
         fig.savefig(FIG_DIR / f"{name}.{ext}")
