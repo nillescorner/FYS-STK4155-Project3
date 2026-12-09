@@ -1,10 +1,6 @@
 ,kept,rejected,downloaded,rejected (%)
 ingrid-sweater-3,500,171,671,25.5
-marseille-sweater,500,103,603,17.1
-no-frills-sweater,500,21,521,4.0
-olga-sweater,500,45,545,8.3
-sunday-sweater-7,500,112,612,18.3
-marseille-rejected,0,198,198,100.0
-no-frills-rejected,0,131,131,100.0
-olga-rejected,0,110,110,100.0
-sunday-rejected,0,87,87,100.0
+marseille-sweater,500,301,801,37.6
+no-frills-sweater,500,152,652,23.3
+olga-sweater,500,155,655,23.7
+sunday-sweater-7,500,199,699,28.5
