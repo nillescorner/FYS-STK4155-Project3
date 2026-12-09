@@ -1,64 +1,58 @@
-"""
-Nille: convolutional neural networks, training loop and saved outputs.
+"""This file contains the necessary classes and functions for a convolutional
+neural network"""
 
-LLM Assisted (Claude) lvl 3: adapt this tag to the format required by the
-course's LLM usage guidelines, and make sure every function is tested and
-understood before handing in.
 
-Built on the shared modules, so that the CNN sees the same images and is
-saved in the same format as the other methods:
-    data_utils.load_split / load_image   split.csv, labels, EXIF rotation, centre crop
-    evaluate.save_predictions            results/predictions/<name>.npz with
-                                         y_true, y_pred, y_proba, class_names,
-                                         n_params, train_time, test_files
-
-Models:
-    SmallCNN        trained from scratch; head="gap" (global average pooling)
-                    or head="dense" (flatten + dense layer), the trade-off of
-                    Table 10.2 in the lecture notes
-    make_resnet18   ResNet-18 pretrained on ImageNet with a new output layer
-                    (transfer learning)
-
-Usage (from the Code folder):
-    from cnn import *
-    df, class_names = load_split()
-    loaders = make_loaders(df, img_size=128)
-    model = SmallCNN(len(class_names), img_size=128)
-    model, history, train_time = train_model(model, loaders["train"], loaders["val"], lr=1e-3)
-    save_cnn_predictions("cnn_small", model, loaders["test"], df, class_names, train_time)
-"""
+import numpy as np
+import torch 
+import torch.nn as nn
 import json
 import random
 import time
 
-import numpy as np
-import torch
-import torch.nn as nn
-from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 from torchvision import models, transforms
+from PIL import Image
 
-from data_utils import RESULTS_DIR, SEED, _resolve, load_image, load_split, split_files  # noqa: F401
+#From other files
+from data_utils import *
+from data_utils import _resolve
 from evaluate import save_predictions
 
-MODEL_DIR = RESULTS_DIR / "models"
-BEST_PARAMS = RESULTS_DIR / "cnn_best_params.json"
-
-# Mean and std of ImageNet, needed for the pretrained ResNet (harmless for SmallCNN)
-IMAGENET_MEAN = [0.485, 0.456, 0.406]
-IMAGENET_STD = [0.229, 0.224, 0.225]
+MODEL_DIR = RESULTS_DIR / 'models'
+BEST_PARAMS = RESULTS_DIR / 'cnn_best_params.json'
 
 
-def set_seed(seed=SEED):
-    """Seed python, numpy and torch so that runs can be reproduced. LLM Assisted"""
+""" 
+Mean and std to normalize inputs calculated via:
+
+X_train, _ = load_images("train", size=64)    # shape (n, 64, 64, 3), values 0-255
+X = X_train / 255.0                           # same 0-1 scale as ToTensor
+mean = X.mean(axis=(0, 1, 2))             # over all images, R, G, B
+std = X.std(axis=(0, 1, 2))
+
+but hardcoded in to avoid importing all training photos when doing
+from cnn import *
+"""
+
+IMG_MEAN = [0.536, 0.489, 0.462]
+IMG_STD = [0.234, 0.234, 0.233]
+
+
+def set_seed(seed = SEED):
+    """ Set seed for python, numpy, torch so runs are reproduced"""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
 
-
 def get_device():
-    """Use a GPU (CUDA or Apple MPS) if there is one, otherwise the CPU. LLM Assisted"""
+    """
+    Use a GPU (CUDA or Apple MPS) if there is one, otherwise the CPU. LLM Assisted
+
+    [BOOK] Sec. 10.10.1: cuda if available, otherwise cpu.
+    [ADDED] Also tries "mps", the GPU of Apple-silicon Macs, so training on a
+    Mac laptop does not fall back to the much slower CPU.
+    """
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
@@ -66,116 +60,115 @@ def get_device():
     return torch.device("cpu")
 
 
-# ----------------------------------------------------------------------------
-# Data
-# ----------------------------------------------------------------------------
 
-def make_transforms(img_size=128, augment=True):
-    """
-    Transforms applied after data_utils.load_image.
 
-    Validation/test images are only converted to normalized tensors, so they are
-    exactly the centre crops the other models see. Training images are loaded
-    15% larger and get random crops, flips and small colour changes (data
-    augmentation).
-    LLM Assisted
+def make_transforms(img_size=64, augment=True):
     """
-    to_tensor = [transforms.ToTensor(), transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)]
+    Turn all images into numbers so the CNN can read it as a grid of pixel vals
+    between 0 and 1. A layer each for red, green and blue.
+    It shifts and scales each color so it averages 0 with spread 1 so the network
+    can train faster.
+
+    For the training photos it also changes photo randomly in order to avoid 
+    overfitting so it doesn't see same photos for all epochs and overfit.
+
+    The transforms is applied after data_utils.load_image has center cropped
+    photos. 
+    
+    LLM Assisted 
+    """
+    to_tensor = [transforms.ToTensor(), transforms.Normalize(IMG_MEAN, IMG_STD)]
+
     if not augment:
         return transforms.Compose(to_tensor)
-    return transforms.Compose([
-        transforms.RandomResizedCrop(img_size, scale=(0.6, 1.0)),
-        transforms.RandomHorizontalFlip(),
-        transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
-        *to_tensor,
-    ])
 
+    return transforms.Compose([transforms.RandomResizedCrop(img_size, scale=(0.6, 1.0)),
+                               transforms.RandomHorizontalFlip(),
+                               transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),*to_tensor])
 
+#########
+# Data processing 
+#########
 class SweaterDataset(Dataset):
     """
-    Photos of one split, in the same order as data_utils.split_files returns them.
+    Bridge between photos and PyTorch training loop.
+    Takes photos of one split in the same order as data_utils.split_files returns them
     Each photo is read with data_utils.load_image (EXIF rotation + centre crop).
+
     LLM Assisted
     """
 
-    def __init__(self, df, split, img_size=128, augment=False):
+    def __init__(self, df, split, img_size=64, augment=False):
         rows = df[df["split"] == split]
         self.files = [_resolve(f) for f in rows["file"].astype(str)]
         self.labels = rows["label"].to_numpy()
         self.load_size = int(round(img_size * 1.15)) if augment else img_size
         self.transform = make_transforms(img_size, augment)
 
+
     def __len__(self):
         return len(self.files)
-
+    
     def __getitem__(self, i):
         img = Image.fromarray(load_image(self.files[i], self.load_size))
         return self.transform(img), int(self.labels[i])
 
 
-def make_loaders(df, img_size=128, batch_size=32, augment=True, num_workers=0,
-                 subset=None, seed=SEED):
+def make_loaders(df, img_size=64, batch_size=32, augment=True, subset=None, seed=SEED):
     """
-    DataLoaders for the train, val and test splits. Val and test are not shuffled,
-    so the test predictions are in the order of split_files("test").
-    LLM Assisted
+    DataLoaders for train, val and test split. 
+    Train is shuffled, buut val and test are not
 
-        Params:
-            df (DataFrame): output of data_utils.load_split
-            img_size (int): side length of the square input images
-            augment (bool): use data augmentation on the training set
-            subset (int or None): use only this many training images (for a fast
-                                  hyperparameter search on a smaller computer)
+    Params:
+        df (DataFrame): output of data_utils.load_split
+        img_size (int): side length of the square input images
+        augment (bool): use data augmentation on the training set
+        subset (int or None): only use if many training images for faster hyperpapram search
 
-        Returns:
-            dict with keys "train", "val", "test" -> DataLoader
+    Returns:
+        dictionary with keys : 'train', 'val', 'test' -> DataLoader
+
     """
+
     if subset is not None:
-        train_idx = df.index[df["split"] == "train"]
+        train_idx = df.index[df['split'] == 'train']
         if subset < len(train_idx):
             drop = train_idx.difference(df.loc[train_idx].sample(subset, random_state=seed).index)
             df = df.drop(drop)
 
     g = torch.Generator().manual_seed(seed)  # same shuffling order every run
     return {
-        "train": DataLoader(SweaterDataset(df, "train", img_size, augment), batch_size=batch_size,
-                            shuffle=True, generator=g, num_workers=num_workers),
-        "val": DataLoader(SweaterDataset(df, "val", img_size), batch_size=batch_size,
-                          shuffle=False, num_workers=num_workers),
-        "test": DataLoader(SweaterDataset(df, "test", img_size), batch_size=batch_size,
-                           shuffle=False, num_workers=num_workers),
-    }
+        'train': DataLoader(SweaterDataset(df, 'train', img_size, augment), batch_size=batch_size,
+                            shuffle=True, generator=g),
+        'val': DataLoader(SweaterDataset(df, 'val', img_size), batch_size=batch_size,
+                          shuffle=False),
+        'test': DataLoader(SweaterDataset(df, 'test', img_size), batch_size=batch_size,
+                           shuffle=False),
+            }
 
 
-# ----------------------------------------------------------------------------
-# Models
-# ----------------------------------------------------------------------------
+#########
+# CNN
+#########
 
-class SmallCNN(nn.Module):
+class CNN(nn.Module):
     """
     CNN trained from scratch.
 
-    Each block is conv(3x3) -> batch norm -> ReLU -> conv(3x3) -> batch norm -> ReLU
-    -> maxpool(2), so the image is halved in size and the number of channels grows.
-    The head is either
-        "gap":   global average pooling (one number per feature map) -> dropout -> linear
-        "dense": flatten -> dense(hidden) -> ReLU -> dropout -> linear
-    Dropout is only used in the head, after the dense part (lecture notes Sec. 10.9).
-    The softmax is in the loss (nn.CrossEntropyLoss), so forward returns logits.
+    Params:
+        n_classes (int): number of classes
+        img_size (int): side length of the input images (needed for the dense head)
+        channels (tuple of int): output channels of each block
+        head (str): "gap" or "dense"
+        hidden (int): width of the dense layer (dense head only)
+        dropout (float): dropout probability in the head
+
     LLM Assisted
-
-        Params:
-            n_classes (int): number of classes
-            img_size (int): side length of the input images (needed for the dense head)
-            channels (tuple of int): output channels of each block
-            head (str): "gap" or "dense"
-            hidden (int): width of the dense layer (dense head only)
-            dropout (float): dropout probability in the head
     """
-
-    def __init__(self, n_classes, img_size=128, channels=(32, 64, 128, 256), head="gap",
+    def __init__(self, n_classes, img_size=64, channels=(32, 64, 128, 256), head="gap",
                  hidden=256, dropout=0.3):
         super().__init__()
+
         if head not in ("gap", "dense"):
             raise ValueError("head must be 'gap' or 'dense'")
         if img_size % 2 ** len(channels):
@@ -206,7 +199,7 @@ class SmallCNN(nn.Module):
         return self.head(self.features(x))
 
 
-def expected_n_params(n_classes, img_size=128, channels=(32, 64, 128, 256), head="gap", hidden=256):
+def expected_n_params(n_classes, img_size=64, channels=(32, 64, 128, 256), head="gap", hidden=256):
     """
     Number of parameters of SmallCNN counted by hand, to test the implementation:
         conv layer:   K (C F^2 + 1)          (lecture notes, Proposition 10.4), F = 3
@@ -228,39 +221,30 @@ def expected_n_params(n_classes, img_size=128, channels=(32, 64, 128, 256), head
 
 
 def test_param_count(**kwargs):
-    """Check count_params(SmallCNN) against expected_n_params for both heads. LLM Assisted"""
+    """
+    Check count_params(CNN) against expected_n_params for both heads. LLM Assisted
+    """
     for head in ("gap", "dense"):
-        model = SmallCNN(head=head, **kwargs)
+        model = CNN(head=head, **kwargs)
         n_model, n_hand = count_params(model), expected_n_params(head=head, **kwargs)
         assert n_model == n_hand, f"{head}: model has {n_model}, formula gives {n_hand}"
         print(f"head {head:5s}: {n_model:,} parameters, matches the formula")
 
 
-def make_resnet18(n_classes, pretrained=True, freeze_backbone=False):
+def count_params(model):
     """
-    ResNet-18 (He et al. 2016) with a new last layer for our classes.
-    With pretrained=True the weights come from ImageNet (transfer learning).
-    With freeze_backbone=True only the new last layer is trained.
-    LLM Assisted
+    Number of parameters in the model. LLM Assisted
+
+    [BOOK] The total that model.summary() prints in Sec. 10.10.2, and the
+    Parameters column of Table 10.2. Saved with the predictions so the methods
+    can be compared by size.
     """
-    weights = models.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
-    model = models.resnet18(weights=weights)
-    if freeze_backbone:
-        for p in model.parameters():
-            p.requires_grad = False
-    model.fc = nn.Linear(model.fc.in_features, n_classes)
-    return model
+    return sum(p.numel() for p in model.parameters())
 
 
-def count_params(model, trainable_only=False):
-    """Number of parameters in the model. LLM Assisted"""
-    return sum(p.numel() for p in model.parameters() if p.requires_grad or not trainable_only)
-
-
-# ----------------------------------------------------------------------------
+################
 # Training and prediction
-# ----------------------------------------------------------------------------
-
+################
 def run_epoch(model, loader, loss_fn, device, optimizer=None):
     """
     One pass over the loader. Trains if an optimizer is given, otherwise only
@@ -310,8 +294,7 @@ def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
     set_seed(seed)
     device = device or get_device()
     model = model.to(device)
-    params = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     loss_fn = nn.CrossEntropyLoss()
 
     history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
@@ -329,6 +312,7 @@ def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
 
         if va_loss < best_loss:
             best_loss, bad_epochs = va_loss, 0
+            # copy to the CPU so the next training steps do not overwrite it
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         else:
             bad_epochs += 1
@@ -353,6 +337,7 @@ def predict(model, loader, device=None):
             y_true (NDArray): true labels, shape (n,)
             y_pred (NDArray): predicted labels, shape (n,)
             y_proba (NDArray): softmax probabilities, shape (n, n_classes)
+
     """
     device = device or next(model.parameters()).device
     model.eval()
@@ -378,6 +363,7 @@ def grid_search(build_model, train_loader, val_loader, lrs, weight_decays,
         Returns:
             val_acc (NDArray): shape (len(lrs), len(weight_decays)), for a heat map
             best (dict): lr, weight_decay, val_acc and best_epoch of the best pair
+
     """
     val_acc = np.zeros((len(lrs), len(weight_decays)))
     best = {"val_acc": -1}
@@ -394,9 +380,10 @@ def grid_search(build_model, train_loader, val_loader, lrs, weight_decays,
     return val_acc, best
 
 
-# ----------------------------------------------------------------------------
-# Saving results
-# ----------------------------------------------------------------------------
+################
+# Save results
+################
+
 
 def save_cnn_predictions(name, model, test_loader, df, class_names, train_time, device=None):
     """
@@ -436,6 +423,13 @@ def save_model(model, name):
 
 
 def load_model(model, name, device=None):
-    """Load weights saved by save_model into an untrained model of the same shape. LLM Assisted"""
+    """
+    Load weights saved by save_model into an untrained model of the same shape. LLM Assisted
+
+    Build the model with the same settings first (e.g. SmallCNN(**config)).
+    map_location="cpu" lets weights trained on a GPU load on any machine.
+    """
     model.load_state_dict(torch.load(MODEL_DIR / f"{name}.pt", map_location="cpu"))
     return model.to(device or get_device())
+
+
