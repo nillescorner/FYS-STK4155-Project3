@@ -145,3 +145,15 @@ def to_grid(results, row, col, value="val_acc"):
     for c in (row, col):
         r[c] = [label(v) for v in r[c]]
     return r.pivot(index=row, columns=col, values=value)
+
+
+def final_fit_predict(make_model, params, X_fit, y_fit, X_test):
+    """
+    Train the final model with the chosen hyperparameters and predict the
+    test set once
+
+    Returns: model, training time (s), y_pred, y_proba
+    """
+
+    model, t = fit_timed(make_model(**params), X_fit, y_fit)
+    return model, t, model.predict(X_test), model.predict_proba(X_test)

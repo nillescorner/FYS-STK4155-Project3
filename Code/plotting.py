@@ -518,3 +518,34 @@ def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
         ax.axis("off")
     fig.suptitle(title, fontweight="bold", color=TEXT)
     return fig
+
+
+#Diverging map for signed values: blue (negative) - light grey - pink (positive)
+DIVERGING_CMAP = LinearSegmentedColormap.from_list(
+    "blue_grey_pink", ["#1f4e99", "#3a7bd5", "#a9c4ec", "#f0f0f0","#f48fb1", "#d6336c", "#8f1747"])
+
+
+def plot_weight_images(coef, image_shape, class_names,
+                       title="Logistic-regression weights per class"):
+    """
+    The weights of a linear model on raw pixels, drawn as one image per class
+    (summed over the colour channels). Pink pixels push the prediction
+    towards the class, blue pixels away from it, grey pixels do not matter.
+    All panels share one colour scale, symmetric around zero
+    """
+
+    W = np.asarray(coef).reshape(len(class_names), *image_shape)
+    if W.ndim == 4:
+        W = W.sum(axis=-1)
+    lim = np.abs(W).max()
+    k = len(class_names)
+    fig, axes = plt.subplots(1, k, figsize=(2.1 * k + 0.8, 2.8), layout="constrained")
+    for c, ax in enumerate(np.atleast_1d(axes)):
+        im = ax.imshow(W[c], cmap=DIVERGING_CMAP, vmin=-lim, vmax=lim)
+        ax.set_title(class_names[c], fontsize=9, fontweight="normal", color=TEXT)
+        ax.axis("off")
+    cb = fig.colorbar(im, ax=axes, fraction=0.025, pad=0.02)
+    cb.set_label("Weight")
+    cb.outline.set_visible(False)
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig
