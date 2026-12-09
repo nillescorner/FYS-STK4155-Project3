@@ -431,3 +431,90 @@ def show_misclassified(X, y_true, y_pred, class_names, n=12, seed=2026, y_proba=
         ax.set_title(cap, fontsize=8, fontweight="normal", color=TEXT)
     fig.suptitle(title, fontweight="bold", color=TEXT)
     return fig
+
+#to show data_overview
+def plot_aspect_ratios(sizes, title="Shape of the original photos"):
+    """
+    Histogram of height / width of the original photos (from data_utils.image_sizes)
+    Values above 1 are portrait photos, the dashed line marks a square
+    """
+
+    fig, ax = plt.subplots()
+    a = sizes["aspect"].clip(0.4, 2.0)
+    ax.hist(a, bins=np.arange(0.4, 2.05, 0.05), color=PINK,
+            edgecolor="white", linewidth=1)
+    ax.axvline(1.0, color=GREY, linestyle="--", linewidth=1.2)
+    ax.text(1.0, ax.get_ylim()[1] * 0.95, " square", color=GREY, fontsize=9,
+            va="top")
+    ax.set_xlabel("Height / width")
+    ax.set_ylabel("Number of photos")
+    ax.grid(axis="x", visible=False)
+    ax.set_title(title)
+    return fig
+
+
+# LLM-assisted (Claude): generated, reviewed and tested by the group
+def show_preprocessing(path, size=64, title="From photo to input"):
+    """
+    One photo as downloaded, centre-cropped and padded to a square, at the
+    resolution the models see (size x size pixels)
+    """
+
+    from PIL import Image, ImageOps
+    from data_utils import load_image
+    original = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    panels = [(np.asarray(original), f"original\n{original.width}×{original.height}"),
+              (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}"),
+              (load_image(path, size, crop="pad"), f"padded\n{size}×{size}")]
+    fig, axes = plt.subplots(1, 3, figsize=(8, 3.4), layout="constrained")
+    for ax, (img, cap) in zip(axes, panels):
+        ax.imshow(img)
+        ax.set_title(cap, fontsize=10, fontweight="normal", color=TEXT)
+        ax.axis("off")
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig
+
+
+# LLM-assisted (Claude): generated, reviewed and tested by the group
+def plot_mean_images(X, y, class_names, title="Average image of each class"):
+    """
+    The pixel-wise mean of all images of each class. If the classes differ
+    only in what the photos have in common (pose, framing, colour), it shows
+    up here
+    """
+
+    k = len(class_names)
+    fig, axes = plt.subplots(1, k, figsize=(2.1 * k, 2.7), layout="constrained")
+    for c, ax in enumerate(np.atleast_1d(axes)):
+        mean = X[y == c].astype(np.float32).mean(axis=0) / 255.0
+        ax.imshow(mean.squeeze(), cmap="gray" if X.shape[-1] == 1 else None)
+        ax.set_title(f"{class_names[c]}\n(n = {int(np.sum(y == c))})",
+                     fontsize=9, fontweight="normal", color=TEXT)
+        ax.axis("off")
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig
+
+
+# LLM-assisted (Claude): generated, reviewed and tested by the group
+def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
+    """
+    One photo in grey scale next to its HOG description: in each cell of
+    pixels_per_cell x pixels_per_cell pixels, the strength of the edges in
+    each direction. This is what the trees see when trained on HOG features
+    """
+
+    from skimage.feature import hog
+    gray = image.mean(axis=-1) if image.shape[-1] == 3 else image[..., 0]
+    _, vis = hog(gray, orientations=9,
+                 pixels_per_cell=(pixels_per_cell, pixels_per_cell),
+                 cells_per_block=(2, 2), visualize=True)
+    fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.4), layout="constrained")
+    axes[0].imshow(gray, cmap="gray")
+    axes[0].set_title("grey scale", fontsize=10, fontweight="normal", color=TEXT)
+    axes[1].imshow(vis, cmap=PINK_CMAP)
+    axes[1].set_title(f"HOG, {pixels_per_cell}×{pixels_per_cell} cells",
+                      fontsize=10, fontweight="normal", color=TEXT)
+    for ax in axes:
+        ax.axis("off")
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig
