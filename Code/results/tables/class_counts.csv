@@ -1,0 +1,7 @@
+pattern,test,train,val,All
+ingrid-sweater-3,72,357,71,500
+marseille-sweater,71,358,71,500
+no-frills-sweater,71,357,72,500
+olga-sweater,71,358,71,500
+sunday-sweater-7,72,356,72,500
+All,357,1786,357,2500

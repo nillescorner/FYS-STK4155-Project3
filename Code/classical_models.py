@@ -34,7 +34,7 @@ def make_forest(n_trees = 200, max_depth = None, max_features = "sqrt", criterio
     citerion is "gini" or "entropy"
     """
 
-    return RandomForestClassifier(n_estimators = n_trees, max_depth = max_depth, max_features = max_features, criterion = criterion, min_samples_leaf = min_samples_leaf, n_jobs = 1, random_state=SEED)
+    return RandomForestClassifier(n_estimators = n_trees, max_depth = max_depth, max_features = max_features, criterion = criterion, min_samples_leaf = min_samples_leaf, n_jobs = -1, random_state=SEED)
 
 
 def make_boosting(n_estimators = 200, learning_rate = 0.1, max_depth = None, max_leaf_nodes = 31, l2_regularzation = 0.0):
