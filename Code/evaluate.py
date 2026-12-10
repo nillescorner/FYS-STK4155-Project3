@@ -163,7 +163,7 @@ def comparison_table(preds):
                              .reset_index(drop=True)
 
 
-#Readable model names for tables and figures
+# Readable model names for tables and figures
 MODEL_NAMES = {
     "logreg_pixels": "Logistic regression (pixels)",
     "logreg_hog": "Logistic regression (HOG)",
@@ -174,10 +174,36 @@ MODEL_NAMES = {
     "boosting_hog": "Gradient boosting (HOG)",
     "boosting_colour": "Gradient boosting (colour)",
     "cnn": "CNN",
+    "resnet18": "Pretrained CNN (ResNet-18)",
 }
+
+
+# Kind of model, from the start of the saved name
+FAMILIES = [("logreg", "Logistic regression"), ("forest", "Random forest"),
+            ("boosting", "Gradient boosting"), ("cnn", "CNN"),
+            ("resnet", "Pretrained CNN"), ("pretrained", "Pretrained CNN")]
+
+
+# LLM-assisted (Claude): generated, reviewed and tested by the group
+def model_family(name):
+    """Kind of model of a saved name: 'forest_hog' -> 'Random forest', 'cnn_128px' -> 'CNN'"""
+    for prefix, family in FAMILIES:
+        if name.lower().startswith(prefix):
+            return family
+    return name
 
 
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def pretty_name(name):
-    """Readable name of a saved model, e.g. 'forest_hog' -> 'Random forest (HOG)'"""
-    return MODEL_NAMES.get(name, name.replace("_", " ").capitalize())
+    """
+    Readable name of a saved model, e.g. 'forest_hog' -> 'Random forest (HOG)',
+    'cnn_128px' -> 'CNN (128px)', 'cnn' -> 'CNN'
+    """
+    if name in MODEL_NAMES:
+        return MODEL_NAMES[name]
+    family = model_family(name)
+    if family != name:
+        prefix = next(p for p, f in FAMILIES if name.lower().startswith(p))
+        rest = name[len(prefix):].strip("_- ").replace("_", " ")
+        return f"{family} ({rest})" if rest else family
+    return name.replace("_", " ").capitalize()

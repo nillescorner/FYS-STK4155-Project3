@@ -139,7 +139,7 @@ def flatten_and_scale(X_train, *X_others):
     return (scaler, *out)
 
 
-def color_histograms(X, bins = 8):
+def color_histograms(X, bins):
     """
     Joint RGB colour histogram per image, normalised to one
     
@@ -217,6 +217,7 @@ def image_sizes(df):
     return out
 
 
+
 def rejected_counts():
     """
     Number of photos per pattern that were moved to data/rejected/ during the
@@ -256,6 +257,7 @@ def rejected_counts():
     return pd.Series(patterns, dtype=object).value_counts().rename("rejected")
 
 
+
 def hog_layout(size=64, pixels_per_cell=8, cells_per_block=2, orientations=9):
     """
     Where each HOG feature comes from, in the order hog_features returns them:
@@ -270,6 +272,7 @@ def hog_layout(size=64, pixels_per_cell=8, cells_per_block=2, orientations=9):
             "n_blocks": n_blocks, "orientations": orientations}
 
 
+
 def raw_features(X):
     """
     Pixels as a flat vector scaled to [0, 1], without standardisation
@@ -277,3 +280,42 @@ def raw_features(X):
     """
 
     return X.reshape(len(X), -1).astype(np.float32) / 255.0
+
+
+
+def image_hashes(X, hash_size=16):
+    """
+    Perceptual "average hash" of each image: shrink to hash_size x hash_size
+    grey pixels and mark each pixel as brighter or darker than the mean.
+    Near-identical photos (same photo re-uploaded, resized or recompressed)
+    get almost the same bits
+
+    Returns: bool array, shape (n, hash_size**2)
+    """
+
+    gray = X.astype(np.float32).mean(axis=-1)
+    n, h, w = gray.shape
+    f = h // hash_size
+    small = gray[:, :f * hash_size, :f * hash_size] \
+        .reshape(n, hash_size, f, hash_size, f).mean(axis=(2, 4))
+    return (small > small.mean(axis=(1, 2), keepdims=True)).reshape(n, -1)
+
+
+def nearest_hash_match(hash_a, hash_b, chunk=64):
+    """
+    For each image in a: the image in b with the most similar hash.
+
+    Returns: (index in b, fraction of differing bits) for every image in a;
+    0 means identical hashes
+    """
+
+    best_idx = np.empty(len(hash_a), dtype=int)
+    best_dist = np.empty(len(hash_a))
+    B = hash_b.astype(np.uint8)
+    for s in range(0, len(hash_a), chunk):
+        A = hash_a[s:s + chunk].astype(np.uint8)
+        # differing bits = |a| + |b| - 2 a.b
+        d = A.sum(1)[:, None] + B.sum(1)[None, :] - 2 * A @ B.T
+        best_idx[s:s + chunk] = d.argmin(axis=1)
+        best_dist[s:s + chunk] = d.min(axis=1) / hash_a.shape[1]
+    return best_idx, best_dist
