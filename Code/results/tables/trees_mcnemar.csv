@@ -1,0 +1,7 @@
+model A,model B,only A right,only B right,p-value
+forest_hog,boosting_hog,34,35,1.0
+forest_hog,logreg_pixels,149,35,6.0047633250703954e-18
+forest_hog,logreg_hog,53,30,0.015232201861994662
+boosting_hog,logreg_pixels,153,38,1.4855617955810376e-17
+boosting_hog,logreg_hog,57,33,0.014866752945626234
+logreg_pixels,logreg_hog,43,134,4.428946499509873e-12
