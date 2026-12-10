@@ -474,17 +474,16 @@ def plot_aspect_ratios(sizes, title="Shape of the original photos"):
 
 def show_preprocessing(path, size=64, title="From photo to input"):
     """
-    One photo as downloaded, centre-cropped and padded to a square, at the
-    resolution the models see (size x size pixels)
+    One photo as downloaded and after the centre crop, at the resolution
+    the models see (size x size pixels)
     """
 
     from PIL import Image, ImageOps
     from data_utils import load_image
     original = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     panels = [(np.asarray(original), f"original\n{original.width}×{original.height}"),
-              (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}"),
-              (load_image(path, size, crop="pad"), f"padded\n{size}×{size}")]
-    fig, axes = plt.subplots(1, 3, figsize=(8, 3.4), layout="constrained")
+              (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}")]
+    fig, axes = plt.subplots(1, 2, figsize=(5.6, 3.4), layout="constrained")
     for ax, (img, cap) in zip(axes, panels):
         ax.imshow(img)
         ax.set_title(cap, fontsize=10, fontweight="normal", color=TEXT)
