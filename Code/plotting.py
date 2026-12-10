@@ -483,12 +483,18 @@ def show_preprocessing(path, size=64, title="From photo to input"):
     original = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     panels = [(np.asarray(original), f"original\n{original.width}×{original.height}"),
               (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}")]
-    fig, axes = plt.subplots(1, 2, figsize=(5.6, 3.4), layout="constrained")
+    aspect = original.width / original.height
+    fig, axes = plt.subplots(1, 2, figsize=(2.9 * (aspect + 1) + 0.3, 3.6),
+                             gridspec_kw={"width_ratios": [aspect, 1]},
+                             layout="constrained")
     for ax, (img, cap) in zip(axes, panels):
         ax.imshow(img)
         ax.set_title(cap, fontsize=10, fontweight="normal", color=TEXT)
         ax.axis("off")
-    fig.suptitle(title, fontweight="bold", color=TEXT)
+    fig.canvas.draw()
+    left = min(ax.get_position().x0 for ax in axes)
+    right = max(ax.get_position().x1 for ax in axes)
+    fig.suptitle(title, fontweight="bold", color=TEXT, x=(left + right) / 2)
     return fig
 
 
