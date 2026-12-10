@@ -160,3 +160,40 @@ def final_fit_predict(make_model, params, X_fit, y_fit, X_test):
 
     model, t = fit_timed(make_model(**params), X_fit, y_fit)
     return model, t, model.predict(X_test), model.predict_proba(X_test)
+
+
+def learning_curve(make_model, params, X_train, y_train, X_val, y_val,
+                   fractions=(0.1, 0.25, 0.5, 0.75, 1.0), n_repeats=5,
+                   standardize=False):
+    """
+    Validation accuracy when the model is trained on only a fraction of the
+    training images. Each fraction is drawn n_repeats times (stratified by
+    class, different seed each time), so the spread shows how much the result
+    depends on which images were drawn
+
+    standardize = True fits a StandardScaler on the drawn subset first
+    (needed for logistic regression, not for trees)
+
+    Returns: DataFrame with columns fraction, n_train, repeat, train_acc, val_acc
+    """
+
+    from sklearn.model_selection import train_test_split
+    from sklearn.preprocessing import StandardScaler
+
+    rows = []
+    for frac in fractions:
+        for r in range(n_repeats):
+            if frac < 1.0:
+                Xs, _, ys, _ = train_test_split(X_train, y_train, train_size=frac,
+                                                stratify=y_train, random_state=SEED + r)
+            else:
+                Xs, ys = X_train, y_train
+            Xv = X_val
+            if standardize:
+                scaler = StandardScaler().fit(Xs)
+                Xs, Xv = scaler.transform(Xs), scaler.transform(X_val)
+            model = make_model(**params).fit(Xs, ys)
+            rows.append({"fraction": frac, "n_train": len(ys), "repeat": r,
+                         "train_acc": float(np.mean(model.predict(Xs) == ys)),
+                         "val_acc": float(np.mean(model.predict(Xv) == y_val))})
+    return pd.DataFrame(rows)
