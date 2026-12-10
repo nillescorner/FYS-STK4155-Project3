@@ -1,0 +1,11 @@
+model A,model B,only A right,only B right,p-value
+Random forest (HOG + colour),Gradient boosting (HOG),38,37,1.0
+Random forest (HOG + colour),Random forest (HOG),29,27,0.8938530948350216
+Random forest (HOG + colour),Logistic regression (HOG),52,27,0.006553297670283778
+Random forest (HOG + colour),Logistic regression (pixels),147,31,2.8912760817667444e-19
+Gradient boosting (HOG),Random forest (HOG),35,34,1.0
+Gradient boosting (HOG),Logistic regression (HOG),57,33,0.014866752945626234
+Gradient boosting (HOG),Logistic regression (pixels),153,38,1.4855617955810376e-17
+Random forest (HOG),Logistic regression (HOG),53,30,0.015232201861994662
+Random forest (HOG),Logistic regression (pixels),149,35,6.0047633250703954e-18
+Logistic regression (HOG),Logistic regression (pixels),134,43,4.428946499509873e-12

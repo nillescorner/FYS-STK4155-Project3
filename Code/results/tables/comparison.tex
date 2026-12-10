@@ -1,0 +1,11 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & Accuracy & SE & Macro F1 & Macro AUC & Parameters & Training time (s) \\
+\midrule
+Random forest (HOG + colour) & 0.597 & 0.026 & 0.596 & 0.854 & 296442.000 & 2.621 \\
+Gradient boosting (HOG) & 0.594 & 0.026 & 0.593 & 0.853 & 15250.000 & 11.944 \\
+Random forest (HOG) & 0.591 & 0.026 & 0.589 & 0.839 & 73212.000 & 0.629 \\
+Logistic regression (HOG) & 0.527 & 0.026 & 0.524 & 0.831 & 8825.000 & 0.093 \\
+Logistic regression (pixels) & 0.272 & 0.024 & 0.253 & 0.588 & 61445.000 & 0.571 \\
+\bottomrule
+\end{tabular}
