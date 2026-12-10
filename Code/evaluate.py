@@ -161,3 +161,23 @@ def comparison_table(preds):
             for n, d in preds.items()]
     return pd.DataFrame(rows).sort_values("accuracy", ascending=False) \
                              .reset_index(drop=True)
+
+
+#Readable model names for tables and figures
+MODEL_NAMES = {
+    "logreg_pixels": "Logistic regression (pixels)",
+    "logreg_hog": "Logistic regression (HOG)",
+    "forest_pixels": "Random forest (pixels)",
+    "forest_hog": "Random forest (HOG)",
+    "forest_colour": "Random forest (colour)",
+    "forest_hog_colour": "Random forest (HOG + colour)",
+    "boosting_hog": "Gradient boosting (HOG)",
+    "boosting_colour": "Gradient boosting (colour)",
+    "cnn": "CNN",
+}
+
+
+# LLM-assisted (Claude): generated, reviewed and tested by the group
+def pretty_name(name):
+    """Readable name of a saved model, e.g. 'forest_hog' -> 'Random forest (HOG)'"""
+    return MODEL_NAMES.get(name, name.replace("_", " ").capitalize())

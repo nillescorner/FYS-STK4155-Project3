@@ -596,3 +596,57 @@ def plot_hog_importance(importances, layout, example_image=None, title="Where th
                  fontweight="normal", color=TEXT)
     fig.suptitle(title, fontweight="bold", color=TEXT)
     return fig
+
+
+def plot_learning_curve(curves, title="Accuracy against number of training images",
+                        chance=None, ax=None):
+    """
+    Learning curves from classical_models.learning_curve.
+    curves: dict {model name: DataFrame}. Validation accuracy is the solid
+    line (mean over repeats, band = one standard deviation); training
+    accuracy is dashed, in the same colour
+    """
+
+    fig, ax = _new_ax(ax)
+    for k, (name, df) in enumerate(curves.items()):
+        g = df.groupby("n_train")
+        col = PALETTE[k % len(PALETTE)]
+        n = np.array(list(g.groups))
+        v_mean, v_std = g["val_acc"].mean().to_numpy(), g["val_acc"].std().fillna(0).to_numpy()
+        ax.plot(n, g["train_acc"].mean(), color=col, linestyle="--", linewidth=1.5,
+                alpha=0.8)
+        ax.plot(n, v_mean, color=col, marker="o", label=name)
+        ax.fill_between(n, v_mean - v_std, v_mean + v_std, color=col, alpha=0.15,
+                        linewidth=0)
+    if chance is not None:
+        ax.axhline(chance, color=GREY, linestyle=":", linewidth=1.2)
+    ax.plot([], [], color=TEXT, linestyle="--", linewidth=1.5, label="training (dashed)")
+    ax.set_xlabel("Number of training images")
+    ax.set_ylabel("Accuracy")
+    ax.set_ylim(0, 1.05)
+    ax.legend(loc="center right")
+    ax.set_title(title)
+    return fig
+
+
+def show_image_grid(X, idx, captions, title="", cols=6):
+    """
+    Any set of images X[idx] in a grid, each with its own caption
+    """
+
+    idx = list(idx)
+    if len(idx) == 0:
+        print("No images to show.")
+        return None
+    cols = min(cols, len(idx))
+    rows = int(np.ceil(len(idx) / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(2.1 * cols, 2.7 * rows),
+                             layout="constrained")
+    axes = np.atleast_1d(axes).ravel()
+    for ax in axes:
+        ax.axis("off")
+    for ax, i, cap in zip(axes, idx, captions):
+        ax.imshow(X[i].squeeze(), cmap="gray" if X.shape[-1] == 1 else None)
+        ax.set_title(cap, fontsize=8, fontweight="normal", color=TEXT)
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig
