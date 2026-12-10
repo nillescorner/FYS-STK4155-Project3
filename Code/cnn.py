@@ -271,11 +271,11 @@ def run_epoch(model, loader, loss_fn, device, optimizer=None):
 
 
 def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
-                epochs=30, patience=5, device=None, seed=SEED, verbose=True):
+                epochs=100, epochs_no_improvement=10, device=None, seed=SEED, verbose=True):
     """
     Train with AdamW and the cross-entropy loss, with early stopping on the
     validation loss: training stops when the validation loss has not improved
-    for `patience` epochs, and the weights of the best epoch are kept.
+    for s, and the weights of the best epoch are kept.
     LLM Assisted
 
         Params:
@@ -283,7 +283,7 @@ def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
             lr (float): learning rate
             weight_decay (float): L2 regularization strength (AdamW)
             epochs (int): maximum number of epochs
-            patience (int): epochs without improvement before stopping
+            epochs_no_imrpovement (int): epochs without improvement before stopping
 
         Returns:
             model (nn.Module): with the weights of the best epoch
@@ -316,7 +316,7 @@ def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         else:
             bad_epochs += 1
-            if bad_epochs >= patience:
+            if bad_epochs >= epochs_no_improvement:
                 if verbose:
                     print(f"early stopping after epoch {epoch + 1}")
                 break
@@ -350,7 +350,7 @@ def predict(model, loader, device=None):
 
 
 def grid_search(build_model, train_loader, val_loader, lrs, weight_decays,
-                epochs=15, patience=4, device=None, seed=SEED):
+                epochs=100, epochs_no_improvement=10, device=None, seed=SEED):
     """
     Train one model per (learning rate, weight decay) pair and record the best
     validation accuracy. Only the training and validation data are used.
@@ -370,7 +370,8 @@ def grid_search(build_model, train_loader, val_loader, lrs, weight_decays,
     for i, lr in enumerate(lrs):
         for j, wd in enumerate(weight_decays):
             _, hist, _ = train_model(build_model(), train_loader, val_loader, lr=lr,
-                                     weight_decay=wd, epochs=epochs, patience=patience,
+                                     weight_decay=wd, epochs=epochs, 
+                                     epochs_no_improvement=epochs_no_improvement,
                                      device=device, seed=seed, verbose=False)
             val_acc[i, j] = max(hist["val_acc"])
             print(f"lr {lr:.0e}  weight decay {wd:.0e}  val acc {val_acc[i, j]:.3f}")
