@@ -254,3 +254,26 @@ def rejected_counts():
             pattern = from_folder(p.parent.name) or pattern
         patterns.append(pattern if pattern is not None else "unknown")
     return pd.Series(patterns, dtype=object).value_counts().rename("rejected")
+
+
+def hog_layout(size=64, pixels_per_cell=8, cells_per_block=2, orientations=9):
+    """
+    Where each HOG feature comes from, in the order hog_features returns them:
+    block row, block column and edge direction (orientation bin) of every
+    feature. Used to turn feature importances back into a map of the image
+    """
+
+    n_blocks = size // pixels_per_cell - cells_per_block + 1
+    shape = (n_blocks, n_blocks, cells_per_block, cells_per_block, orientations)
+    row, col, _, _, orient = np.indices(shape)
+    return {"row": row.ravel(), "col": col.ravel(), "orientation": orient.ravel(),
+            "n_blocks": n_blocks, "orientations": orientations}
+
+
+def raw_features(X):
+    """
+    Pixels as a flat vector scaled to [0, 1], without standardisation
+    (trees only compare values within one feature, so scaling does not matter)
+    """
+
+    return X.reshape(len(X), -1).astype(np.float32) / 255.0

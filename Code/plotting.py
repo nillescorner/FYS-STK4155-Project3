@@ -552,3 +552,47 @@ def plot_weight_images(coef, image_shape, class_names,
     cb.outline.set_visible(False)
     fig.suptitle(title, fontweight="bold", color=TEXT)
     return fig
+
+
+def plot_hog_importance(importances, layout, example_image=None, title="Where the trees find information (HOG)"):
+    """
+    Feature importances of a tree model trained on HOG features, summed
+    (a) over edge directions, giving a map of the image: which areas matter;
+    (b) over positions, giving the importance of each edge direction.
+    `layout` is data_utils.hog_layout(...). If example_image is given, the
+    map is drawn on top of it
+    """
+
+    imp = np.asarray(importances)
+    nb, no = layout["n_blocks"], layout["orientations"]
+    spatial = np.zeros((nb, nb))
+    np.add.at(spatial, (layout["row"], layout["col"]), imp)
+    by_dir = np.bincount(layout["orientation"], weights=imp, minlength=no)
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained",
+                             gridspec_kw={"width_ratios": [1, 1.3]})
+    ax = axes[0]
+    if example_image is not None:
+        ax.imshow(example_image.squeeze(), extent=(0, nb, nb, 0),
+                  cmap="gray" if example_image.shape[-1] == 1 else None)
+        im = ax.imshow(spatial, cmap=PINK_CMAP, alpha=0.75, extent=(0, nb, nb, 0))
+    else:
+        im = ax.imshow(spatial, cmap=PINK_CMAP)
+    ax.axis("off")
+    ax.set_title("importance per image area", fontsize=10, fontweight="normal",
+                 color=TEXT)
+    cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
+    cb.outline.set_visible(False)
+
+    ax = axes[1]
+    angles = np.arange(no) * 180 / no
+    ax.bar(angles, by_dir, width=180 / no * 0.8, color=PINK, align="edge")
+    ax.set_xticks(np.arange(0, 181, 45),
+                  ["0°\n(vertical edge)", "45°", "90°\n(horizontal edge)", "135°", "180°"])
+    ax.set_xlabel("Gradient direction")
+    ax.set_ylabel("Summed importance")
+    ax.grid(axis="x", visible=False)
+    ax.set_title("importance per edge direction", fontsize=10,
+                 fontweight="normal", color=TEXT)
+    fig.suptitle(title, fontweight="bold", color=TEXT)
+    return fig

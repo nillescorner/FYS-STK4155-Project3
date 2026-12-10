@@ -26,15 +26,18 @@ def make_logreg(C = 1.0, max_iter = 2000):
     return LogisticRegression(C = C, max_iter = max_iter, random_state=SEED)
 
 
-def make_forest(n_trees = 200, max_depth = None, max_features = "sqrt", criterion = "gini", min_samples_leaf = 1):
+def make_forest(n_trees = 200, max_depth = None, max_features = "sqrt", criterion = "gini", min_samples_leaf = 1, oob_score = False):
     """
     Random forest: bagging of trees + a random feature subset per split
 
     max_features = "sqrt" means sqrt(p) features a tried at each split
     citerion is "gini" or "entropy"
+    oob_score = True: also estimate the accuracy on the out-of-bag samples
+    (the training images each tree did not see), stored in model.oob_score_
+    n_jobs = -1 trains the trees on all CPU cores (same result, faster)
     """
 
-    return RandomForestClassifier(n_estimators = n_trees, max_depth = max_depth, max_features = max_features, criterion = criterion, min_samples_leaf = min_samples_leaf, n_jobs = -1, random_state=SEED)
+    return RandomForestClassifier(n_estimators = n_trees, max_depth = max_depth, max_features = max_features, criterion = criterion, min_samples_leaf = min_samples_leaf, oob_score = oob_score, n_jobs = -1, random_state=SEED)
 
 
 def make_boosting(n_estimators = 200, learning_rate = 0.1, max_depth = None, max_leaf_nodes = 31, l2_regularzation = 0.0):
