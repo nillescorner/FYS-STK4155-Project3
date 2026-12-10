@@ -70,7 +70,7 @@ def save(fig, name):
     Save a figure as PDF (for the report) and PNG (for README/notebooks) in results/figures/
     """
 
-    if fig is None:                      #e.g. no misclassified images to show
+    if fig is None:                      # e.g. no misclassified images to show
         print(f"Nothing to save for {name}")
         return
     FIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -349,19 +349,33 @@ def plot_cost_vs_accuracy(table, title="Accuracy against training time"):
     """
     Each model as a point: training time (log scale) against test
     accuracy with its standard error
-    Shows what each gain costs
+    Shows what each gain costs. All points are pink; the label names the
+    model. Labels that would overlap are moved down
     """
 
-    fig, ax = plt.subplots()
-    for m, row in table.reset_index(drop=True).iterrows():
-        ax.errorbar(row["train_time_s"], row["accuracy"], yerr=row["acc_se"],
-                    fmt="o", color=PALETTE[m % len(PALETTE)], markersize=9,
-                    capsize=4, markeredgecolor="white", markeredgewidth=1.5)
-        ax.annotate(row["model"], (row["train_time_s"], row["accuracy"]),
-                    textcoords="offset points", xytext=(9, 4), color=TEXT,
-                    fontsize=10)
+    t = table.dropna(subset=["train_time_s"]).sort_values("accuracy", ascending=False)
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    for _, row in t.iterrows():
+        ax.errorbar(row["train_time_s"], row["accuracy"], yerr=row["acc_se"], fmt="o",
+                    color=PINK, markersize=9, capsize=4, markeredgecolor="white",
+                    markeredgewidth=1.5, ecolor=PINK_LIGHT, elinewidth=2)
     ax.set_xscale("log")
-    ax.set_xlabel("Training time (s)")
+    lo, hi = t["train_time_s"].min(), t["train_time_s"].max()
+    ax.set_xlim(lo / 3, hi * 30)                  # room for the labels on the right
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    placed = []                                   # text boxes already drawn
+    for _, row in t.iterrows():
+        ann = ax.annotate(row["model"], (row["train_time_s"], row["accuracy"]),
+                          textcoords="offset points", xytext=(10, 0), color=TEXT,
+                          fontsize=9.5, va="center")
+        for dy in [0, -11, 11, -22, 22, -33, 33, -44, 44]:
+            ann.xyann = (10, dy)
+            box = ann.get_window_extent(renderer).expanded(1.02, 1.1)
+            if not any(box.overlaps(b) for b in placed):
+                break
+        placed.append(box)
+    ax.set_xlabel("Training time of the final model (s)")
     ax.set_ylabel("Test accuracy")
     ax.set_title(title)
     return fig
@@ -435,11 +449,12 @@ def show_misclassified(X, y_true, y_pred, class_names, n=12, seed=2026, y_proba=
     fig.suptitle(title, fontweight="bold", color=TEXT)
     return fig
 
-#to show data_overview
+#The data: extra figures for 01_data_overview
 def plot_aspect_ratios(sizes, title="Shape of the original photos"):
     """
-    Histogram of height / width of the original photos (from data_utils.image_sizes)
-    Values above 1 are portrait photos, the dashed line marks a square
+    Histogram of height / width of the original photos (from
+    data_utils.image_sizes). Values above 1 are portrait photos; the dashed
+    line marks a square
     """
 
     fig, ax = plt.subplots()
@@ -456,29 +471,34 @@ def plot_aspect_ratios(sizes, title="Shape of the original photos"):
     return fig
 
 
-# LLM-assisted (Claude): generated, reviewed and tested by the group
+
 def show_preprocessing(path, size=64, title="From photo to input"):
     """
-    One photo as downloaded, centre-cropped and padded to a square, at the
-    resolution the models see (size x size pixels)
+    One photo as downloaded and after the centre crop, at the resolution
+    the models see (size x size pixels)
     """
 
     from PIL import Image, ImageOps
     from data_utils import load_image
     original = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     panels = [(np.asarray(original), f"original\n{original.width}×{original.height}"),
-              (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}"),
-              (load_image(path, size, crop="pad"), f"padded\n{size}×{size}")]
-    fig, axes = plt.subplots(1, 3, figsize=(8, 3.4), layout="constrained")
+              (load_image(path, size, crop="center"), f"centre crop\n{size}×{size}")]
+    aspect = original.width / original.height
+    fig, axes = plt.subplots(1, 2, figsize=(2.9 * (aspect + 1) + 0.3, 3.6),
+                             gridspec_kw={"width_ratios": [aspect, 1]},
+                             layout="constrained")
     for ax, (img, cap) in zip(axes, panels):
         ax.imshow(img)
         ax.set_title(cap, fontsize=10, fontweight="normal", color=TEXT)
         ax.axis("off")
-    fig.suptitle(title, fontweight="bold", color=TEXT)
+    fig.canvas.draw()
+    left = min(ax.get_position().x0 for ax in axes)
+    right = max(ax.get_position().x1 for ax in axes)
+    fig.suptitle(title, fontweight="bold", color=TEXT, x=(left + right) / 2)
     return fig
 
 
-# LLM-assisted (Claude): generated, reviewed and tested by the group
+
 def plot_mean_images(X, y, class_names, title="Average image of each class"):
     """
     The pixel-wise mean of all images of each class. If the classes differ
@@ -498,7 +518,7 @@ def plot_mean_images(X, y, class_names, title="Average image of each class"):
     return fig
 
 
-# LLM-assisted (Claude): generated, reviewed and tested by the group
+
 def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
     """
     One photo in grey scale next to its HOG description: in each cell of
@@ -523,9 +543,11 @@ def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
     return fig
 
 
-#Diverging map for signed values: blue (negative) - light grey - pink (positive)
+# Diverging map for signed values: blue (negative) - light grey - pink (positive)
 DIVERGING_CMAP = LinearSegmentedColormap.from_list(
-    "blue_grey_pink", ["#1f4e99", "#3a7bd5", "#a9c4ec", "#f0f0f0","#f48fb1", "#d6336c", "#8f1747"])
+    "blue_grey_pink", ["#1f4e99", "#3a7bd5", "#a9c4ec", "#f0f0f0",
+                       "#f48fb1", "#d6336c", "#8f1747"])
+
 
 
 def plot_weight_images(coef, image_shape, class_names,
@@ -554,7 +576,9 @@ def plot_weight_images(coef, image_shape, class_names,
     return fig
 
 
-def plot_hog_importance(importances, layout, example_image=None, title="Where the trees find information (HOG)"):
+
+def plot_hog_importance(importances, layout, example_image=None,
+                        title="Where the trees find information (HOG)"):
     """
     Feature importances of a tree model trained on HOG features, summed
     (a) over edge directions, giving a map of the image: which areas matter;
@@ -598,6 +622,7 @@ def plot_hog_importance(importances, layout, example_image=None, title="Where th
     return fig
 
 
+
 def plot_learning_curve(curves, title="Accuracy against number of training images",
                         chance=None, ax=None):
     """
@@ -627,6 +652,7 @@ def plot_learning_curve(curves, title="Accuracy against number of training image
     ax.legend(loc="center right")
     ax.set_title(title)
     return fig
+
 
 
 def show_image_grid(X, idx, captions, title="", cols=6):
