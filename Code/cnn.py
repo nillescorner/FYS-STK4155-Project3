@@ -10,7 +10,7 @@ import random
 import time
 
 from torch.utils.data import DataLoader, Dataset
-from torchvision import models, transforms
+from torchvision import transforms
 from PIL import Image
 
 #From other files
@@ -201,7 +201,7 @@ class CNN(nn.Module):
 
 def expected_n_params(n_classes, img_size=64, channels=(32, 64, 128, 256), head="gap", hidden=256):
     """
-    Number of parameters of SmallCNN counted by hand, to test the implementation:
+    Number of parameters of CNN counted by hand, to test the implementation:
         conv layer:   K (C F^2 + 1)          (lecture notes, Proposition 10.4), F = 3
         batch norm:   2 K                    (scale and shift per channel)
         dense layer:  n_in n_out + n_out
@@ -270,20 +270,20 @@ def run_epoch(model, loader, loss_fn, device, optimizer=None):
     return total_loss / n, correct / n
 
 
-def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
+def train_model(model, train_loader, val_loader, lr=1e-3, lmbda=1e-4,
                 epochs=100, epochs_no_improvement=10, device=None, seed=SEED, verbose=True):
     """
-    Train with AdamW and the cross-entropy loss, with early stopping on the
+    Train with Adam and the cross-entropy loss, with early stopping on the
     validation loss: training stops when the validation loss has not improved
-    for s, and the weights of the best epoch are kept.
+    for given number of epochs no improvenet, and the weights of the best epoch are kept.
     LLM Assisted
 
         Params:
             model (nn.Module): network to train
             lr (float): learning rate
-            weight_decay (float): L2 regularization strength (AdamW)
+            lmbda (float): L2 regularization strength (Adam)
             epochs (int): maximum number of epochs
-            epochs_no_imrpovement (int): epochs without improvement before stopping
+            epochs_no_improvement (int): epochs without improvement before stopping
 
         Returns:
             model (nn.Module): with the weights of the best epoch
@@ -294,7 +294,7 @@ def train_model(model, train_loader, val_loader, lr=1e-3, weight_decay=1e-4,
     set_seed(seed)
     device = device or get_device()
     model = model.to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=lmbda)
     loss_fn = nn.CrossEntropyLoss()
 
     history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
@@ -349,34 +349,34 @@ def predict(model, loader, device=None):
     return y_true, y_proba.argmax(1), y_proba
 
 
-def grid_search(build_model, train_loader, val_loader, lrs, weight_decays,
+def grid_search(build_model, train_loader, val_loader, lrs, lmbdas,
                 epochs=100, epochs_no_improvement=10, device=None, seed=SEED):
     """
-    Train one model per (learning rate, weight decay) pair and record the best
+    Train one model per (learning rate, lambda) pair and record the best
     validation accuracy. Only the training and validation data are used.
     LLM Assisted
 
         Params:
             build_model (callable): returns a new, untrained model
-            lrs, weight_decays (list of float): values to try
+            lrs, lmbdas (list of float): values to try
 
         Returns:
-            val_acc (NDArray): shape (len(lrs), len(weight_decays)), for a heat map
-            best (dict): lr, weight_decay, val_acc and best_epoch of the best pair
+            val_acc (NDArray): shape (len(lrs), len(lmbdas)), for a heat map
+            best (dict): lr, lmbdas, val_acc and best_epoch of the best pair
 
     """
-    val_acc = np.zeros((len(lrs), len(weight_decays)))
+    val_acc = np.zeros((len(lrs), len(lmbdas)))
     best = {"val_acc": -1}
     for i, lr in enumerate(lrs):
-        for j, wd in enumerate(weight_decays):
+        for j, lmbda in enumerate(lmbdas):
             _, hist, _ = train_model(build_model(), train_loader, val_loader, lr=lr,
-                                     weight_decay=wd, epochs=epochs, 
+                                     lmbda=lmbda, epochs=epochs, 
                                      epochs_no_improvement=epochs_no_improvement,
                                      device=device, seed=seed, verbose=False)
-            val_acc[i, j] = max(hist["val_acc"])
-            print(f"lr {lr:.0e}  weight decay {wd:.0e}  val acc {val_acc[i, j]:.3f}")
+            val_acc[i, j] = hist["val_acc"][hist["best_epoch"] - 1]
+            print(f"lr {lr:.0e}  lambda {lmbda:.0e}  val acc {val_acc[i, j]:.3f}")
             if val_acc[i, j] > best["val_acc"]:
-                best = {"lr": lr, "weight_decay": wd, "val_acc": float(val_acc[i, j]),
+                best = {"lr": lr, "lambda": lmbda, "val_acc": float(val_acc[i, j]),
                         "best_epoch": hist["best_epoch"]}
     return val_acc, best
 
@@ -427,7 +427,7 @@ def load_model(model, name, device=None):
     """
     Load weights saved by save_model into an untrained model of the same shape. LLM Assisted
 
-    Build the model with the same settings first (e.g. SmallCNN(**config)).
+    Build the model with the same settings first (e.g. CNN(**config)).
     map_location="cpu" lets weights trained on a GPU load on any machine.
     """
     model.load_state_dict(torch.load(MODEL_DIR / f"{name}.pt", map_location="cpu"))
