@@ -1,4 +1,9 @@
 model A,model B,only A right,only B right,p-value
+CNN (final),Random forest (HOG + colour),111,11,5.846728714479002e-22
+CNN (final),Gradient boosting (HOG),116,15,1.6064669712825016e-20
+CNN (final),Random forest (HOG),117,15,9.05112390316917e-21
+CNN (final),Logistic regression (HOG),135,10,3.98708379363283e-29
+CNN (final),Logistic regression (pixels),223,7,7.370316126797468e-57
 Random forest (HOG + colour),Gradient boosting (HOG),38,37,1.0
 Random forest (HOG + colour),Random forest (HOG),29,27,0.8938530948350216
 Random forest (HOG + colour),Logistic regression (HOG),52,27,0.006553297670283778
