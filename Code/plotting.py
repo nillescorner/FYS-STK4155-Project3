@@ -362,7 +362,7 @@ def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f",
                  cbar_label="Validation accuracy", mark_best=True, ax=None,
-                 width=None):
+                 width=None, se_table=None):
     """
     Heat map of a two-parameter search, e.g. to_grid(res, 'max_depth',
     'n_trees'). The best cell gets a dark outline.
@@ -387,7 +387,10 @@ def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f",
     for i in range(nr):
         for j in range(nc):
             if np.isfinite(vals[i, j]):
-                ax.text(j, i, format(vals[i, j], fmt), ha="center", va="center",
+                label = format(vals[i, j], fmt)
+                if se_table is not None:
+                    label += "\n± " + format(se_table.to_numpy(dtype=float)[i, j], fmt)
+                ax.text(j, i, label, ha="center", va="center",
                         fontsize=_fs(-1), color=_text_color(im.cmap(im.norm(vals[i, j]))))
     if mark_best and np.isfinite(vals).any():
         i, j = np.unravel_index(np.nanargmax(vals), vals.shape)
