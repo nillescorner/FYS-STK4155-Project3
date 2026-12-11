@@ -27,7 +27,7 @@ Mean and std to normalize inputs calculated via:
 
 X_train, _ = load_images("train", size=64)    # shape (n, 64, 64, 3), values 0-255
 X = X_train / 255.0                           # same 0-1 scale as ToTensor
-mean = X.mean(axis=(0, 1, 2))             # over all images, R, G, B
+mean = X.mean(axis=(0, 1, 2))                 # over all images, R, G, B
 std = X.std(axis=(0, 1, 2))
 
 but hardcoded in to avoid importing all training photos when doing
@@ -39,7 +39,7 @@ IMG_STD = [0.234, 0.234, 0.233]
 
 
 def set_seed(seed = SEED):
-    """ Set seed for python, numpy, torch so runs are reproduced"""
+    """ Set seed for python, numpy, torch so runs can be reproduced"""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -47,18 +47,14 @@ def set_seed(seed = SEED):
 
 def get_device():
     """
-    Use a GPU (CUDA or Apple MPS) if there is one, otherwise the CPU. LLM Assisted
-
-    [BOOK] Sec. 10.10.1: cuda if available, otherwise cpu.
-    [ADDED] Also tries "mps", the GPU of Apple-silicon Macs, so training on a
-    Mac laptop does not fall back to the much slower CPU.
+    Use a GPU (CUDA or Apple MPS) if there is one, otherwise the CPU. 
+    LLM Assisted
     """
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
-
 
 
 
@@ -73,7 +69,9 @@ def make_transforms(img_size=64, augment=True):
     overfitting so it doesn't see same photos for all epochs and overfit.
 
     The transforms is applied after data_utils.load_image has center cropped
-    photos. 
+    photos.
+
+    Based on the logic in 10.10.1 Pytorch for lec book.
     
     LLM Assisted 
     """
@@ -81,6 +79,7 @@ def make_transforms(img_size=64, augment=True):
 
     if not augment:
         return transforms.Compose(to_tensor)
+
 
     return transforms.Compose([transforms.RandomResizedCrop(img_size, scale=(0.6, 1.0)),
                                transforms.RandomHorizontalFlip(),
@@ -157,11 +156,13 @@ class CNN(nn.Module):
 
     Params:
         n_classes (int): number of classes
-        img_size (int): side length of the input images (needed for the dense head)
+        img_size (int): side length of the input images 
         channels (tuple of int): output channels of each block
         head (str): "gap" or "dense"
         hidden (int): width of the dense layer (dense head only)
         dropout (float): dropout probability in the head
+
+    
 
     LLM Assisted
     """
@@ -176,6 +177,7 @@ class CNN(nn.Module):
         self.config = dict(n_classes=n_classes, img_size=img_size, channels=tuple(channels),
                            head=head, hidden=hidden)
 
+        # convolution (3x3), padding = 1 -> Relu -> maxpool 2 as in book but with addded RGB input
         blocks, c_in = [], 3
         for c_out in channels:
             blocks += [
@@ -276,7 +278,6 @@ def train_model(model, train_loader, val_loader, lr=1e-3, lmbda=1e-4,
     Train with Adam and the cross-entropy loss, with early stopping on the
     validation loss: training stops when the validation loss has not improved
     for given number of epochs no improvenet, and the weights of the best epoch are kept.
-    LLM Assisted
 
         Params:
             model (nn.Module): network to train
@@ -290,13 +291,15 @@ def train_model(model, train_loader, val_loader, lr=1e-3, lmbda=1e-4,
             history (dict): lists train_loss, train_acc, val_loss, val_acc per epoch,
                             and best_epoch
             train_time (float): training time in seconds
+
+        LLM Assisted
+
     """
     set_seed(seed)
     device = device or get_device()
     model = model.to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=lmbda)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=lmbda)  
     loss_fn = nn.CrossEntropyLoss()
-
     history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
     best_loss, best_state, bad_epochs = np.inf, None, 0
     t0 = time.perf_counter()
@@ -350,34 +353,34 @@ def predict(model, loader, device=None):
 
 
 def grid_search(build_model, train_loader, val_loader, lrs, lmbdas,
-                epochs=100, epochs_no_improvement=10, device=None, seed=SEED):
+                epochs=100, epochs_no_improvement=8, device=None, seed=SEED):
     """
-    Train one model per (learning rate, lambda) pair and record the best
+    Train one model per (learning rate, lambda) combination and record the best
     validation accuracy. Only the training and validation data are used.
-    LLM Assisted
 
         Params:
             build_model (callable): returns a new, untrained model
-            lrs, lmbdas (list of float): values to try
+            lrs, lmbdas (list of float): hyperparams tested in search
 
         Returns:
             val_acc (NDArray): shape (len(lrs), len(lmbdas)), for a heat map
-            best (dict): lr, lmbdas, val_acc and best_epoch of the best pair
+            best (dict): lr, lmbdas, val_acc and best_epoch of the best combination
 
+    LLM Assisted
     """
     val_acc = np.zeros((len(lrs), len(lmbdas)))
-    best = {"val_acc": -1}
+    best = {'val_acc': -1}
     for i, lr in enumerate(lrs):
         for j, lmbda in enumerate(lmbdas):
             _, hist, _ = train_model(build_model(), train_loader, val_loader, lr=lr,
                                      lmbda=lmbda, epochs=epochs, 
                                      epochs_no_improvement=epochs_no_improvement,
                                      device=device, seed=seed, verbose=False)
-            val_acc[i, j] = hist["val_acc"][hist["best_epoch"] - 1]
-            print(f"lr {lr:.0e}  lambda {lmbda:.0e}  val acc {val_acc[i, j]:.3f}")
-            if val_acc[i, j] > best["val_acc"]:
-                best = {"lr": lr, "lambda": lmbda, "val_acc": float(val_acc[i, j]),
-                        "best_epoch": hist["best_epoch"]}
+            val_acc[i, j] = hist['val_acc'][hist['best_epoch'] - 1]
+            print(f'lr {lr:.0e}  lambda {lmbda:.0e}  val acc {val_acc[i, j]:.3f}')
+            if val_acc[i, j] > best['val_acc']:
+                best = {'lr': lr, 'lambda': lmbda, 'val_acc': float(val_acc[i, j]),
+                        'best_epoch': hist['best_epoch']}
     return val_acc, best
 
 
@@ -425,7 +428,7 @@ def save_model(model, name):
 
 def load_model(model, name, device=None):
     """
-    Load weights saved by save_model into an untrained model of the same shape. LLM Assisted
+    Load weights saved by save_model into an untrained model of the same shape. 
 
     Build the model with the same settings first (e.g. CNN(**config)).
     map_location="cpu" lets weights trained on a GPU load on any machine.
