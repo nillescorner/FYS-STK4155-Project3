@@ -146,7 +146,8 @@ def plot_class_counts(counts, title="Images per class and split"):
 
 
 #Hyperparameter search
-def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f", cbar_label="Validation accuracy", mark_best=True, ax=None):
+def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f", 
+                 cbar_label="Validation accuracy", mark_best=True, ax=None, se_table=None):
     """
     Heatmap search of two-parameter search, eg. depth and trees
     Darkest color gives best parameter
@@ -166,7 +167,10 @@ def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f", cbar_labe
     for i in range(vals.shape[0]):
         for j in range(vals.shape[1]):
             if np.isfinite(vals[i, j]):
-                ax.text(j, i, format(vals[i, j], fmt), ha="center", va="center",
+                label = format(vals[i, j], fmt)
+                if se_table is not None:
+                    label += f"\n± {se_table.to_numpy(dtype=float)[i, j]:{fmt}}"
+                ax.text(j, i, label, ha="center", va="center",
                         fontsize=9, color=_text_color(im.cmap(im.norm(vals[i, j]))))
     if mark_best and np.isfinite(vals).any():
         i, j = np.unravel_index(np.nanargmax(vals), vals.shape)
