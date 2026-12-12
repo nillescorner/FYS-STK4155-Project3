@@ -169,18 +169,16 @@ def page_subplots(nrows=1, ncols=1, height=None, width=PAGE_W, **kwargs):
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def save(fig, name):
     """
-    Save a figure as PDF (for the report) and PNG (for README/notebooks)
-    in results/figures/
+    Save a figure as PDF (for the report) in results/figures/
     """
 
     if fig is None:                      # e.g. no misclassified images to show
         print(f"Nothing to save for {name}")
         return
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    for ext in ("pdf", "png"):
-        fig.savefig(FIG_DIR / f"{name}.{ext}")
+    fig.savefig(FIG_DIR / f"{name}.pdf")
     w, h = fig.get_size_inches()
-    print(f"Saved {FIG_DIR / name}.pdf/.png  ({w:.1f} x {h:.1f} in: "
+    print(f"Saved {FIG_DIR / name}.pdf  ({w:.1f} x {h:.1f} in: "
           f"{'one column' if w <= COL_W + 0.3 else 'full page width'})")
 
 
