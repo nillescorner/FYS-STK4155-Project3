@@ -43,6 +43,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from matplotlib.patches import Rectangle
+from matplotlib.transforms import Bbox
 
 from data_utils import FIG_DIR
 
@@ -639,35 +640,47 @@ def plot_per_class_f1(reports, class_names, title="F1 score per class", width=CO
 def plot_cost_vs_accuracy(table, title="Accuracy against training time"):
     """
     Each model as a point: training time (log scale) against test accuracy
-    with its standard error. Shows what each gain costs. Labels that would
-    overlap are moved up or down
+    with its standard error. Shows what each gain costs. Labels are placed
+    so they do not overlap each other or the points; the label of the
+    slowest model goes to its left
     """
-
     t = table.dropna(subset=["train_time_s"]).sort_values("accuracy", ascending=False)
-    fig, ax = plt.subplots(figsize=(COL_W, 2.6), layout="constrained")
+    fig, ax = plt.subplots(figsize=(COL_W, COL_W * 0.8), layout="constrained")
     for _, row in t.iterrows():
         ax.errorbar(row["train_time_s"], row["accuracy"], yerr=row["acc_se"], fmt="o",
-                    color=PINK, markersize=5, capsize=2, markeredgecolor="white",
-                    markeredgewidth=0.8, ecolor=PINK_LIGHT, elinewidth=1.5)
+                    color=PINK, markersize=6.5, capsize=3, capthick=1.2,
+                    markeredgecolor="white", markeredgewidth=0.8,
+                    ecolor="#ec5f95", elinewidth=1.4, zorder=3)
     ax.set_xscale("log")
     lo, hi = t["train_time_s"].min(), t["train_time_s"].max()
-    ax.set_xlim(lo / 3, hi * 300)                 # room for the labels on the right
+    ax.set_xlim(lo / 4, hi * 4)
+    ax.set_xlabel("Training time of the final model (s)", fontsize=_fs(1))
+    ax.set_ylabel("Test accuracy", fontsize=_fs(1))
+    ax.tick_params(labelsize=_fs(0.5))
+    ax.set_title(title, fontsize=_fs(1.5), fontweight="bold")
+
+    # Place the labels: not on top of each other, and not on the points
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
+    r = 5 * fig.dpi / 72                                    # point radius in pixels
     placed = []
     for _, row in t.iterrows():
+        x, y = ax.transData.transform((row["train_time_s"], row["accuracy"]))
+        placed.append(Bbox.from_extents(x - r, y - r, x + r, y + r))
+
+    step = _fs(0) + 2                                       # one line of text, in points
+    for _, row in t.iterrows():
+        left = row["train_time_s"] == hi                    # the slowest model
         ann = ax.annotate(row["model"], (row["train_time_s"], row["accuracy"]),
-                          textcoords="offset points", xytext=(6, 0), color=TEXT,
-                          fontsize=_fs(-1.5), va="center")
-        for dy in [0, -7, 7, -14, 14, -21, 21, -28, 28]:
-            ann.xyann = (6, dy)
-            box = ann.get_window_extent(renderer).expanded(1.02, 1.1)
+                          textcoords="offset points", color=TEXT, fontsize=_fs(0),
+                          va="center", ha="right" if left else "left")
+        dx = -8 if left else 8
+        for dy in [0, -1, 1, -2, 2, -3, 3]:
+            ann.xyann = (dx, dy * step)
+            box = ann.get_window_extent(renderer).expanded(1.02, 1.15)
             if not any(box.overlaps(b) for b in placed):
                 break
         placed.append(box)
-    ax.set_xlabel("Training time of the final model (s)")
-    ax.set_ylabel("Test accuracy")
-    ax.set_title(title)
     return fig
 
 
