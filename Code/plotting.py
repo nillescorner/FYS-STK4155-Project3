@@ -42,6 +42,8 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap, to_rgb
+from matplotlib.patches import Rectangle
+from matplotlib.transforms import Bbox
 
 from data_utils import FIG_DIR
 
@@ -360,75 +362,97 @@ def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f",
                  cbar_label="Validation accuracy", mark_best=True, ax=None,
-                 width=None, se_table=None):
+                 width=None, se_table=None, vmin=None, vmax=None):
     """
     Heat map of a two-parameter search, e.g. to_grid(res, 'max_depth',
     'n_trees'). The best cell gets a dark outline.
     The figure is one column wide, or the full page for more than 5 columns
-    (or set width yourself)
+    (or set width yourself). vmin/vmax fix the colour scale, e.g. to make
+    several heat maps comparable
     """
-
     vals = table.to_numpy(dtype=float)
     nr, nc = vals.shape
     if width is None:
         width = COL_W if nc <= 5 else PAGE_W
-    fig, ax = _new_ax(ax, figsize=(width, min(0.32 * nr + 0.9, 0.75 * width)))
-    im = ax.imshow(vals, cmap=PINK_CMAP, aspect="auto")
+    fig, ax = _new_ax(ax, figsize=(width, min(0.45 * nr + 1.0, 0.85 * width)))
+    im = ax.imshow(vals, cmap=PINK_CMAP, aspect="auto", vmin=vmin, vmax=vmax)
+
+    # White lines between the cells
     ax.grid(False)
-    ax.set_xticks(range(nc), [str(c) for c in table.columns])
-    ax.set_yticks(range(nr), [str(r) for r in table.index])
-    ax.tick_params(length=0)
-    ax.set_xlabel(xlabel if xlabel is not None else table.columns.name)
-    ax.set_ylabel(ylabel if ylabel is not None else table.index.name)
+    ax.set_xticks(np.arange(-0.5, nc, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, nr, 1), minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.5)
+    ax.tick_params(which="minor", length=0)
     for s in ax.spines.values():
         s.set_visible(False)
+
+    ax.set_xticks(range(nc), [str(c) for c in table.columns])
+    ax.set_yticks(range(nr), [str(r) for r in table.index])
+    ax.tick_params(length=0, labelsize=_fs(0.5))
+    ax.set_xlabel(xlabel if xlabel is not None else table.columns.name, fontsize=_fs(1))
+    ax.set_ylabel(ylabel if ylabel is not None else table.index.name, fontsize=_fs(1))
+
+    # Values in the cells
+    se_vals = se_table.to_numpy(dtype=float) if se_table is not None else None
     for i in range(nr):
         for j in range(nc):
             if np.isfinite(vals[i, j]):
                 label = format(vals[i, j], fmt)
-                if se_table is not None:
-                    label += "\n± " + format(se_table.to_numpy(dtype=float)[i, j], fmt)
+                if se_vals is not None:
+                    label += "\n± " + format(se_vals[i, j], fmt)
                 ax.text(j, i, label, ha="center", va="center",
-                        fontsize=_fs(-1), color=_text_color(im.cmap(im.norm(vals[i, j]))))
+                        fontsize=_fs(0), linespacing=1.1,
+                        color=_text_color(im.cmap(im.norm(vals[i, j]))))
+
+    # Dark frame around the best cell
     if mark_best and np.isfinite(vals).any():
         i, j = np.unravel_index(np.nanargmax(vals), vals.shape)
-        ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False,
-                                   edgecolor=TEXT, linewidth=1.5))
+        ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False,
+                               edgecolor="#2b0a1a", linewidth=1.8, zorder=3))
+
     cb = fig.colorbar(im, ax=ax, fraction=0.06, pad=0.03)
-    cb.set_label(cbar_label, fontsize=_fs(-1))
-    cb.ax.tick_params(labelsize=_fs(-1.5), length=2)
+    cb.set_label(cbar_label, fontsize=_fs(0))
+    cb.ax.tick_params(labelsize=_fs(-1), length=2)
     cb.outline.set_visible(False)
-    ax.set_title(title)
+    ax.set_title(title, fontsize=_fs(1.5), fontweight="bold")
     return fig
 
 
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def plot_search_curve(results, param, title="", xlabel=None, logx=True,
-                      ylabel="Accuracy", ax=None):
+                      ylabel="Accuracy", chance=None, ax=None):
     """
     Training and validation accuracy against one hyperparameter (e.g. C
     for logistic regression), from a grid_search result. The gap between the
-    two curves shows over-/underfitting; the best value is marked
+    two curves shows over-/underfitting; the best value is marked.
+    chance: if given, draws a dotted line at that accuracy (e.g. 1/K).
     """
-
-    fig, ax = _new_ax(ax, figsize=(COL_W, 2.3))
+    fig, ax = _new_ax(ax, figsize=(COL_W, COL_W * 0.75))
     r = results.sort_values(param)
     ax.plot(r[param], r["train_acc"], color=PINK_LIGHT, marker="o",
-            linestyle="--", label="training")
-    ax.plot(r[param], r["val_acc"], color=PINK, marker="o", label="validation")
+            linestyle="--", linewidth=1.8, markersize=5, label="Training")
+    ax.plot(r[param], r["val_acc"], color=PINK, marker="o",
+            linewidth=1.8, markersize=5, label="Validation")
+    if chance is not None:
+        ax.axhline(chance, color=GREY, linestyle=":", linewidth=1.4,
+                   label="Chance level")
+
     best = r.loc[r["val_acc"].idxmax()]
-    ax.plot(best[param], best["val_acc"], marker="o", markersize=8,
-            markerfacecolor="none", markeredgecolor=TEXT, markeredgewidth=1.2,
+    ax.plot(best[param], best["val_acc"], marker="o", markersize=10,
+            markerfacecolor="none", markeredgecolor=TEXT, markeredgewidth=1.5,
             linestyle="none")
     ax.annotate(f"best: {best['val_acc']:.3f}", (best[param], best["val_acc"]),
-                textcoords="offset points", xytext=(6, -11), color=TEXT,
-                fontsize=_fs(-1))
+                textcoords="offset points", xytext=(8, -14), color=TEXT,
+                fontsize=_fs(1))
+
     if logx:
         ax.set_xscale("log")
-    ax.set_xlabel(xlabel or param)
-    ax.set_ylabel(ylabel)
-    ax.legend()
-    ax.set_title(title)
+    ax.set_xlabel(xlabel or param, fontsize=_fs(2))
+    ax.set_ylabel(ylabel, fontsize=_fs(2))
+    ax.tick_params(labelsize=_fs(1))
+    ax.legend(fontsize=_fs(1))
+    ax.set_title(title, fontsize=_fs(2), fontweight="bold")
+    fig.tight_layout()
     return fig
 
 
@@ -477,34 +501,51 @@ def plot_confusion(cm, class_names, title="", normalize=True, ax=None):
     Confusion matrix (rows = true class, columns = predicted class).
 
     With normalize=True each row is divided by its total, so the diagonal is
-    the recall of each class; the counts are shown in brackets
+    the recall of each class; the counts are shown in brackets.
+    The diagonal (correct predictions) is outlined.
     """
-
     cm = np.asarray(cm, dtype=float)
     shown = cm / cm.sum(axis=1, keepdims=True) if normalize else cm
     k = len(class_names)
     labels = [short_name(c) for c in class_names]
     fig, ax = _new_ax(ax, figsize=(COL_W, COL_W * 0.86))
+
     im = ax.imshow(shown, cmap=PINK_CMAP, vmin=0, vmax=1 if normalize else None)
+
+    # White lines between the cells, as in the CNN heatmap
     ax.grid(False)
+    ax.set_xticks(np.arange(-0.5, k, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, k, 1), minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.5)
+    ax.tick_params(which="minor", length=0)
     for s in ax.spines.values():
         s.set_visible(False)
-    ax.set_xticks(range(k), labels, rotation=30, ha="right")
+
+    ax.set_xticks(range(k), labels)
     ax.set_yticks(range(k), labels)
     ax.tick_params(length=0)
     ax.set_xlabel("Predicted class")
     ax.set_ylabel("True class")
+
+    # Text in the cells
     for i in range(k):
         for j in range(k):
             txt = (f"{shown[i, j]:.2f}\n({int(cm[i, j])})" if normalize
                    else f"{int(cm[i, j])}")
-            ax.text(j, i, txt, ha="center", va="center", fontsize=_fs(-1.5),
-                    linespacing=1.0, color=_text_color(im.cmap(im.norm(shown[i, j]))))
+            ax.text(j, i, txt, ha="center", va="center", fontsize=_fs(-0.5),
+                    linespacing=1.1,
+                    color=_text_color(im.cmap(im.norm(shown[i, j]))))
+
+    # Dark frame around the diagonal (correct predictions)
+    for i in range(k):
+        ax.add_patch(Rectangle((i - 0.5, i - 0.5), 1, 1, fill=False,
+                               edgecolor="#2b0a1a", linewidth=1.8, zorder=3))
+
     cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
     cb.set_label("Fraction of true class" if normalize else "Count", fontsize=_fs(-1))
     cb.ax.tick_params(labelsize=_fs(-1.5), length=2)
     cb.outline.set_visible(False)
-    ax.set_title(title)
+    ax.set_title(title, fontweight="bold")
     return fig
 
 
@@ -514,22 +555,24 @@ def plot_roc(curves, macro_auc=None, title="", ax=None):
     One-versus-rest ROC curves, one per class, from evaluate.roc_ovr.
     Each class gets its own colour AND line style; AUC is in the legend
     """
-
     fig, ax = _new_ax(ax, figsize=(COL_W, COL_W * 1.02))
-    ax.plot([0, 1], [0, 1], color=GREY, linewidth=0.8, linestyle=":",
-            label="chance")
+    ax.plot([0, 1], [0, 1], color=GREY, linewidth=1.2, linestyle=":",
+            label="Chance")
     for k, (name, (fpr, tpr, a)) in enumerate(curves.items()):
         ax.plot(fpr, tpr, color=PALETTE[k % len(PALETTE)],
-                linestyle=LINESTYLES[k % len(LINESTYLES)],
+                linestyle=LINESTYLES[k % len(LINESTYLES)], linewidth=1.8,
                 label=f"{short_name(name)} ({a:.3f})")
     ax.set_xlim(0, 1); ax.set_ylim(0, 1.01)
     ax.set_aspect("equal")
-    ax.set_xlabel("False positive rate")
-    ax.set_ylabel("True positive rate")
-    ax.legend(loc="lower right", title="class (AUC)", title_fontsize=_fs(-1))
+    ax.set_xlabel("False positive rate", fontsize=_fs(2))
+    ax.set_ylabel("True positive rate", fontsize=_fs(2))
+    ax.tick_params(labelsize=_fs(1))
+    ax.legend(loc="lower right", title="Class (AUC)",
+              fontsize=_fs(0.5), title_fontsize=_fs(0.5))
     if macro_auc is not None:
-        title = f"{title} (macro AUC {macro_auc:.3f})".strip()
-    ax.set_title(title)
+        title = f"{title}\n(macro AUC {macro_auc:.3f})".strip()
+    ax.set_title(title, fontsize=_fs(2), fontweight="bold")
+    fig.tight_layout()
     return fig
 
 
@@ -597,35 +640,47 @@ def plot_per_class_f1(reports, class_names, title="F1 score per class", width=CO
 def plot_cost_vs_accuracy(table, title="Accuracy against training time"):
     """
     Each model as a point: training time (log scale) against test accuracy
-    with its standard error. Shows what each gain costs. Labels that would
-    overlap are moved up or down
+    with its standard error. Shows what each gain costs. Labels are placed
+    so they do not overlap each other or the points; the label of the
+    slowest model goes to its left
     """
-
     t = table.dropna(subset=["train_time_s"]).sort_values("accuracy", ascending=False)
-    fig, ax = plt.subplots(figsize=(COL_W, 2.6), layout="constrained")
+    fig, ax = plt.subplots(figsize=(COL_W, COL_W * 0.8), layout="constrained")
     for _, row in t.iterrows():
         ax.errorbar(row["train_time_s"], row["accuracy"], yerr=row["acc_se"], fmt="o",
-                    color=PINK, markersize=5, capsize=2, markeredgecolor="white",
-                    markeredgewidth=0.8, ecolor=PINK_LIGHT, elinewidth=1.5)
+                    color=PINK, markersize=6.5, capsize=3, capthick=1.2,
+                    markeredgecolor="white", markeredgewidth=0.8,
+                    ecolor="#ec5f95", elinewidth=1.4, zorder=3)
     ax.set_xscale("log")
     lo, hi = t["train_time_s"].min(), t["train_time_s"].max()
-    ax.set_xlim(lo / 3, hi * 300)                 # room for the labels on the right
+    ax.set_xlim(lo / 4, hi * 4)
+    ax.set_xlabel("Training time of the final model (s)", fontsize=_fs(1))
+    ax.set_ylabel("Test accuracy", fontsize=_fs(1))
+    ax.tick_params(labelsize=_fs(0.5))
+    ax.set_title(title, fontsize=_fs(1.5), fontweight="bold")
+
+    # Place the labels: not on top of each other, and not on the points
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
+    r = 5 * fig.dpi / 72                                    # point radius in pixels
     placed = []
     for _, row in t.iterrows():
+        x, y = ax.transData.transform((row["train_time_s"], row["accuracy"]))
+        placed.append(Bbox.from_extents(x - r, y - r, x + r, y + r))
+
+    step = _fs(0) + 2                                       # one line of text, in points
+    for _, row in t.iterrows():
+        left = row["train_time_s"] == hi                    # the slowest model
         ann = ax.annotate(row["model"], (row["train_time_s"], row["accuracy"]),
-                          textcoords="offset points", xytext=(6, 0), color=TEXT,
-                          fontsize=_fs(-1.5), va="center")
-        for dy in [0, -7, 7, -14, 14, -21, 21, -28, 28]:
-            ann.xyann = (6, dy)
-            box = ann.get_window_extent(renderer).expanded(1.02, 1.1)
+                          textcoords="offset points", color=TEXT, fontsize=_fs(0),
+                          va="center", ha="right" if left else "left")
+        dx = -8 if left else 8
+        for dy in [0, -1, 1, -2, 2, -3, 3]:
+            ann.xyann = (dx, dy * step)
+            box = ann.get_window_extent(renderer).expanded(1.02, 1.15)
             if not any(box.overlaps(b) for b in placed):
                 break
         placed.append(box)
-    ax.set_xlabel("Training time of the final model (s)")
-    ax.set_ylabel("Test accuracy")
-    ax.set_title(title)
     return fig
 
 
