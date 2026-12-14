@@ -362,59 +362,50 @@ def show_hog(image, pixels_per_cell=8, title="HOG features of one photo"):
 # LLM-assisted (Claude): generated, reviewed and tested by the group
 def plot_heatmap(table, title="", xlabel=None, ylabel=None, fmt=".3f",
                  cbar_label="Validation accuracy", mark_best=True, ax=None,
-                 width=None, se_table=None, vmin=None, vmax=None):
+                 width=None, errors=None):
     """
     Heat map of a two-parameter search, e.g. to_grid(res, 'max_depth',
     'n_trees'). The best cell gets a dark outline.
+    errors: optional table of the same shape (e.g. to_grid(res, ..., 'val_se'));
+    each cell then shows 'value ± error'.
     The figure is one column wide, or the full page for more than 5 columns
-    (or set width yourself). vmin/vmax fix the colour scale, e.g. to make
-    several heat maps comparable
+    (or set width yourself)
     """
+
     vals = table.to_numpy(dtype=float)
+    errs = None if errors is None else errors.loc[table.index, table.columns].to_numpy(dtype=float)
     nr, nc = vals.shape
     if width is None:
         width = COL_W if nc <= 5 else PAGE_W
-    fig, ax = _new_ax(ax, figsize=(width, min(0.45 * nr + 1.0, 0.85 * width)))
-    im = ax.imshow(vals, cmap=PINK_CMAP, aspect="auto", vmin=vmin, vmax=vmax)
-
-    # White lines between the cells
+    row_h = 0.32 if errs is None else 0.42
+    fig, ax = _new_ax(ax, figsize=(width, min(row_h * nr + 0.9, 0.85 * width)))
+    im = ax.imshow(vals, cmap=PINK_CMAP, aspect="auto")
     ax.grid(False)
-    ax.set_xticks(np.arange(-0.5, nc, 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, nr, 1), minor=True)
-    ax.grid(which="minor", color="white", linewidth=1.5)
-    ax.tick_params(which="minor", length=0)
-    for s in ax.spines.values():
-        s.set_visible(False)
-
     ax.set_xticks(range(nc), [str(c) for c in table.columns])
     ax.set_yticks(range(nr), [str(r) for r in table.index])
-    ax.tick_params(length=0, labelsize=_fs(0.5))
-    ax.set_xlabel(xlabel if xlabel is not None else table.columns.name, fontsize=_fs(1))
-    ax.set_ylabel(ylabel if ylabel is not None else table.index.name, fontsize=_fs(1))
-
-    # Values in the cells
-    se_vals = se_table.to_numpy(dtype=float) if se_table is not None else None
+    ax.tick_params(length=0)
+    ax.set_xlabel(xlabel if xlabel is not None else table.columns.name)
+    ax.set_ylabel(ylabel if ylabel is not None else table.index.name)
+    for s in ax.spines.values():
+        s.set_visible(False)
     for i in range(nr):
         for j in range(nc):
             if np.isfinite(vals[i, j]):
-                label = format(vals[i, j], fmt)
-                if se_vals is not None:
-                    label += "\n± " + format(se_vals[i, j], fmt)
-                ax.text(j, i, label, ha="center", va="center",
-                        fontsize=_fs(0), linespacing=1.1,
+                txt = format(vals[i, j], fmt)
+                if errs is not None and np.isfinite(errs[i, j]):
+                    txt += "\n± " + format(errs[i, j], fmt)
+                ax.text(j, i, txt, ha="center", va="center", linespacing=1.0,
+                        fontsize=_fs(-1.5 if errs is not None else -1),
                         color=_text_color(im.cmap(im.norm(vals[i, j]))))
-
-    # Dark frame around the best cell
     if mark_best and np.isfinite(vals).any():
         i, j = np.unravel_index(np.nanargmax(vals), vals.shape)
-        ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False,
-                               edgecolor="#2b0a1a", linewidth=1.8, zorder=3))
-
+        ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False,
+                                   edgecolor=TEXT, linewidth=1.5))
     cb = fig.colorbar(im, ax=ax, fraction=0.06, pad=0.03)
-    cb.set_label(cbar_label, fontsize=_fs(0))
-    cb.ax.tick_params(labelsize=_fs(-1), length=2)
+    cb.set_label(cbar_label, fontsize=_fs(-1))
+    cb.ax.tick_params(labelsize=_fs(-1.5), length=2)
     cb.outline.set_visible(False)
-    ax.set_title(title, fontsize=_fs(1.5), fontweight="bold")
+    ax.set_title(title)
     return fig
 
 

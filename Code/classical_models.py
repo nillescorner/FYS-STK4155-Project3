@@ -116,7 +116,7 @@ def best_params(results, score="val_acc"):
     The hyperparameters of the best row in a grid_search result
     """
 
-    meta = {"train_acc", "val_acc", "train_time", "n_params"}
+    meta = {"train_acc", "val_acc", "train_time", "n_params", "val_se"}
     best = results.loc[results[score].idxmax()]
     params = {}
     for k, v in best.items():
