@@ -37,6 +37,8 @@ FYS-STK4155-Project3/
 │   ├── rejected/                           # Rejected photos when cleaning. One folder per pattern
 │   ├── metadata.csv                        # Path label project id per photo
 │   └── split.csv                           # train/val/test from make_split.py
+├── Report/ 
+│   ├── Project_3_FYS_STK4155.pdf           # final report
 ├── .gitignore                              
 ├── README.md
 └── requirements.txt                
@@ -59,7 +61,7 @@ cd Code
 ```
 in order to import relevant functions and variables from files within the same Code folder.
 
-Each model has its own notebook. Numbers follow the same ordes as in the report.
+Each model has its own notebook. The numbered notebooks follow the same order as the models in the report.
 .ipynb have been already run and have output already available.
 
 ## Use of LLMs
